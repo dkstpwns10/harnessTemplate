@@ -69,7 +69,7 @@ docs/                      prd/, tickets/, decisions.md, adr/, glossary.md, impr
 |---|---|---|---|
 | `always` | 놓치면 사고가 나는 규칙 | AGENTS.md (Claude 전용은 CLAUDE.md, `targets: [claude]`) | 도구 (A) |
 | `paths` | 특정 파일을 다룰 때만 (`paths: ["**/*.kt"]`) | Claude `.claude/rules/`(paths 지정) · Codex는 진입 문서의 경로 목록 | Claude A · Codex C |
-| `when` | 상태 조건 (`when: tier=FULL`, `source=compact`) | session-start hook이 조건일 때 주입 | 스크립트 (B) |
+| `when` | 상태 조건 (`when: tier=FULL`, `source=compact`, `context=heavy\|full`) | 조건일 때 hook이 주입 (`context=`는 질문마다 prompt-submit hook이 메인 세션 사용량을 재서) | 스크립트 (B) |
 | `on-demand` | 놓쳐도 되는 상세 절차 | 진입 문서에 링크만 (`title`, `when_to_read`) | 모델 (C) |
 
 `always` 합계는 `[budget] always_lines`(기본 100줄)를 넘으면 `generate --check`와 selftest가 실패한다. 쪼개도 전부 로드되므로 토큰은 줄지 않는다 — 예산이 비대해지는 것을 막는다.
@@ -244,6 +244,8 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | → 도구와 무관한 보관: `harness checkpoint` (세션 시작·Claude 프롬프트 제출·앱의 턴 시작) + `turn-diff`/`undo-turn --since` | 실제 Codex 턴(1화 고침 + 3화 새로 만듦)을 되돌려 두 파일이 턴 전과 같은 내용(md5)으로 돌아옴 |
 | 지휘 규칙 (core, Claude headless): 400자 초안 2개 | 메인이 직접 씀 — 작업이 작다고 본 것 (LIGHT 직접 처리는 규칙상 허용). `Triage:` 줄은 또 없음 (누락 0/2, OPEN) |
 | 지휘 규칙: 원고 8화를 읽고 설정집 만들기 | **통과 1/1** — 메인이 `current.md`와 지시서(`.harness/state/briefs/`)를 쓰고 `worker`에 맡김, 원고 8개 읽기는 subagent 안에서. 메인은 보고를 믿지 않고 결과물과 원고를 `grep`으로 대조한 뒤 DONE |
+| context 기준 (core, Claude headless, `--resume`로 이어 간 세션): heavy 규칙이 들어간 상태에서 한 줄 추가 | 첫 문장("LIGHT도 맡긴다")으로는 **실패 1/1** — 한 줄이라 직접 고침. 문장을 "파일을 고치는 일은 한 줄짜리라도 맡긴다"로 바꾼 뒤 **통과 2/2** (지시서 → `worker` → 직접 확인). 첫 질문은 사용량 기록이 없어 주입하지 않음 (의도) |
+| context 기준: full (96%) | **통과 1/1** — `worker`에 맡기고, `current.md` Next에 상태를 남기고, 새 세션·`/compact`를 권하기만 함 (실행하지 않음) |
 | 시험 중 찾은 결함: 턴 시작 전 checkpoint가 없을 때 undo-turn이 기록 없는 파일을 "새 파일"로 보고 지움 (원고와 하네스 파일 삭제) | 되돌리기 전 보관으로 전부 복구. 수정: 턴 시작 전에 완전한 checkpoint가 있을 때만 "새 파일"로 판정, 시험 추가 |
 
 **4. 시험하지 않은 것과 한계**
@@ -298,6 +300,7 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | `harness-start` skill (core) | 비개발자용 첫 설정 인터뷰 — 일, 결과물, 지킬 것, 완료 확인 방법 → project.md와 프로젝트 규칙 |
 | `harness trust` | 신뢰하지 않은 폴더에서 allow·`.codex/`가 무시되는 문제 (앱이 동의를 받아 부른다) |
 | 지휘 규칙 (core): 메인 세션은 계획·결정·검토, 읽고 쓰는 양이 많은 단계는 작업 지시서만 받은 `worker`/새 세션 | 토큰 관리 — 메인 context에 탐색·구현 출력이 쌓이지 않게. 사용자 결정으로 out-of-scope의 "subagent는 읽기 전용만"을 바꿈 (런타임·swarm은 여전히 제외) |
+| context 기준 `[context] heavy=50 full=75` (core, `when: context=…`) | 메인 세션이 무거울수록 직접 하는 일이 비싸진다 (매 답마다 전체를 다시 읽음). 50%↑ 고치는 일은 모두 `worker`, 75%↑ 상태 정리 후 새 세션·`/compact`를 **권함**. compact를 자동 실행하지 않는 이유: hook으로 실행할 수 없고, 이르게 하면 요약 손실이 잦다. Claude는 대화 기록의 usage, Codex는 token_count(창 크기 포함)를 읽는다. Claude 창 크기는 `window`(기본 200k, 넘으면 1M으로 봄) |
 | 수정 전 원본 자동 보관 + `.harness/restore`, 작업 폴더 밖 수정 차단 | git을 모르는 사용자의 되돌리기 |
 | 진입 문서 분량 예산 | 규칙이 진입 문서로 모이는 추세(0.2.0 교훈)가 비대해지지 않게 |
 | `harness install` / `upgrade` (템플릿 내장, 사용자 수정 보존) | rsync 안내를 대체. 앱이 대신 부를 수 있다 |

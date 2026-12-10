@@ -130,13 +130,14 @@ pub fn rules(def: &Def) -> Vec<Rule> {
     v
 }
 
-/// when 조건: `tier=FULL`(current.md의 Triage 줄) · `source=compact`.
+/// when 조건: `tier=FULL`(current.md의 Triage 줄) · `source=compact` · `context=heavy|full`(메인 세션 context 사용량, prompt-submit hook).
 pub fn when_holds(cond: &str, source: &str) -> bool {
     match cond.split_once('=') {
         Some(("tier", want)) => read_lossy(".harness/state/current.md")
             .map(|c| c.lines().any(|l| l.starts_with("- Triage") && l.contains(want)))
             .unwrap_or(false),
         Some(("source", want)) => source == want,
+        Some(("context", want)) => crate::session::CONTEXT.get().map(|c| c.level == want).unwrap_or(false),
         _ => false,
     }
 }
@@ -390,7 +391,8 @@ fn codex_hooks() -> String {
             {"matcher": "Bash", "hooks": hook("guard-bash.sh")},
             {"matcher": "apply_patch|Edit|Write", "hooks": hook("guard-paths.sh")}
         ],
-        "SessionStart": [{"hooks": hook("session-start.sh")}]
+        "SessionStart": [{"hooks": hook("session-start.sh")}],
+        "UserPromptSubmit": [{"hooks": hook("prompt-submit.sh")}]
     }});
     serde_json::to_string_pretty(&v).unwrap() + "\n"
 }

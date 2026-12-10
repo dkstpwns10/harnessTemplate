@@ -55,10 +55,14 @@ pub fn start() -> i32 {
 
 /// load: when 규칙 중 지금 조건에 맞는 것을 context에 넣는다 (B 수준: 모델이 찾아 읽기를 기대하지 않는다).
 fn when_rules(source: &str) {
+    when_rules_where(source, |c| !c.starts_with("context="));
+}
+
+fn when_rules_where(source: &str, pick: impl Fn(&str) -> bool) {
     let Some(Ok(def)) = crate::gen::load() else { return };
     for r in crate::gen::rules(&def).iter().filter(|r| r.get("load") == "when") {
         let cond = r.get("when");
-        if crate::gen::when_holds(cond, source) {
+        if pick(cond) && crate::gen::when_holds(cond, source) {
             println!("HARNESS: 지금 적용되는 조건 규칙 ({cond}, 원본 {}):", r.src);
             println!("{}", r.body);
         }
@@ -117,14 +121,80 @@ fn checkpoint_if_on() {
     }
 }
 
-/// UserPromptSubmit hook: 사용자가 새 일을 맡길 때마다 그 직전 상태를 보관한다 (출력 없음 → context에 아무것도 넣지 않는다).
+/// UserPromptSubmit hook: 사용자가 새 일을 맡길 때마다 그 직전 상태를 보관한다.
+/// 평소에는 출력이 없다 (context에 아무것도 넣지 않는다). 메인 세션 context가 [context] 기준을 넘었을 때만
+/// `when: context=heavy|full` 규칙을 넣는다.
 pub fn prompt_submit() -> i32 {
     let mut input = String::new();
     if !std::io::stdin().is_terminal() {
         let _ = std::io::stdin().read_to_string(&mut input);
     }
-    if std::env::set_current_dir(hook_root()).is_ok() {
-        checkpoint_if_on();
+    if std::env::set_current_dir(hook_root()).is_err() {
+        return 0;
+    }
+    checkpoint_if_on();
+    let transcript = serde_json::from_str::<serde_json::Value>(&input).ok().and_then(|v| v["transcript_path"].as_str().map(str::to_string));
+    if let Some(c) = transcript.and_then(|t| context_usage(Path::new(&t))) {
+        if !c.level.is_empty() {
+            let (pct, used, window, level) = (c.pct, c.used, c.window, c.level.clone());
+            let _ = CONTEXT.set(c);
+            println!("HARNESS: 메인 세션 context 약 {pct}% ({}k / {}k 토큰) — 기준 '{level}'", used / 1000, window / 1000);
+            when_rules_where("prompt", |cond| cond.starts_with("context="));
+        }
     }
     0
+}
+
+/// 메인 세션의 context 사용량. level: "" (기준 아래) · "heavy" · "full".
+pub struct Context {
+    pub pct: u64,
+    pub used: u64,
+    pub window: u64,
+    pub level: String,
+}
+
+pub static CONTEXT: std::sync::OnceLock<Context> = std::sync::OnceLock::new();
+
+/// [context] heavy·full(%)·window(토큰, Claude용 — Codex는 기록에 창 크기가 있다). heavy = 0 이면 끈다.
+fn context_conf() -> (u64, u64, u64) {
+    let t = read_lossy(".harness/harness.toml").and_then(|s| s.parse::<toml::Table>().ok());
+    let get = |k: &str, d: u64| {
+        t.as_ref().and_then(|t| t.get("context")).and_then(|s| s.get(k)).and_then(|v| v.as_integer()).map(|v| v.max(0) as u64).unwrap_or(d)
+    };
+    (get("heavy", 50), get("full", 75), get("window", 200_000))
+}
+
+/// 대화 기록(transcript)의 마지막 응답에서 context 크기를 읽는다.
+/// Claude: assistant 메시지 usage (input + cache_read + cache_creation, subagent 줄은 건너뜀).
+/// Codex: token_count 이벤트의 last_token_usage.input_tokens / model_context_window.
+pub fn context_usage(transcript: &Path) -> Option<Context> {
+    let (heavy, full, claude_window) = context_conf();
+    if heavy == 0 {
+        return None;
+    }
+    let bytes = std::fs::read(transcript).ok()?;
+    let tail = &bytes[bytes.len().saturating_sub(4 << 20)..];
+    let text = String::from_utf8_lossy(tail);
+    let n = |v: &serde_json::Value| v.as_u64().unwrap_or(0);
+    let (used, window) = text.lines().rev().find_map(|l| {
+        let v: serde_json::Value = serde_json::from_str(l).ok()?;
+        if v["type"] == "assistant" && v["isSidechain"] != true {
+            let u = &v["message"]["usage"];
+            u.is_object().then(|| (n(&u["input_tokens"]) + n(&u["cache_read_input_tokens"]) + n(&u["cache_creation_input_tokens"]), claude_window))
+        } else if v["type"] == "event_msg" && v["payload"]["type"] == "token_count" && v["payload"]["info"].is_object() {
+            let i = &v["payload"]["info"];
+            let w = n(&i["model_context_window"]);
+            Some((n(&i["last_token_usage"]["input_tokens"]), if w > 0 { w } else { claude_window }))
+        } else {
+            None
+        }
+    })?;
+    if window == 0 || used == 0 {
+        return None;
+    }
+    // 설정보다 큰 context를 쓰고 있으면 1M 창 모델이다
+    let window = if used > window && window == claude_window { 1_000_000 } else { window };
+    let pct = used * 100 / window;
+    let level = if pct >= full.max(heavy) { "full" } else if pct >= heavy { "heavy" } else { "" };
+    Some(Context { pct, used, window, level: level.into() })
 }
