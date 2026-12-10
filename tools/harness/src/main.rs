@@ -5,6 +5,7 @@
 mod checks;
 mod gen;
 mod guard;
+mod install;
 mod safety;
 mod session;
 mod sync;
@@ -21,6 +22,8 @@ const USAGE: &str = "usage: harness <command> [args]
   generate [--check]                   원본(.harness/harness.toml 등) → CLI별 파일 전체
   sync [--check|--remove <name>]       skill 원본 → CLI별 위치 (generate의 skill 부분)
   restore [--list|<번호>|<파일>]          AI가 고치기 전 원본으로 되돌리기
+  install [<폴더>] [--packs core,dev] [--targets claude,codex]   바이너리에 든 템플릿 설치
+  upgrade [<폴더>] [--adopt]           사용자 수정을 지키며 새 버전으로 (충돌은 .harness/state/upgrade/)
   hook <guard-bash|guard-paths|session-start>
   version";
 
@@ -36,6 +39,8 @@ fn main() {
         "sync" => in_root(|| sync::run(&rest)),
         "generate" => in_root(|| gen::run(&rest)),
         "restore" => in_root(|| safety::restore(&rest)),
+        "install" => install::install(&rest),
+        "upgrade" => install::upgrade(&rest),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),

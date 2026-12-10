@@ -1,14 +1,17 @@
 # AI Development Harness Template
 
-1인 개발자가 Claude Code / Codex CLI로 **요구사항 → 설계 → 구현 → 검증 → 리뷰 → 디버깅**을 일관되게 하도록 돕는 가벼운 템플릿. 작업 규모와 위험도에 맞는 만큼만 개입한다. 별도 런타임 없이 마크다운, 셸 스크립트, CLI 기본 기능(지침 파일·skill·subagent·hook·permission)만 쓴다.
+1인 개발자가 Claude Code / Codex CLI로 **요구사항 → 설계 → 구현 → 검증 → 리뷰 → 디버깅**을 일관되게 하도록 돕는 가벼운 템플릿. 작업 규모와 위험도에 맞는 만큼만 개입한다. 원본은 마크다운과 `harness.toml` 하나이고, 검사·hook·생성은 단일 바이너리 `harness`(Rust, `tools/harness/`)가 맡는다. 별도 서버나 런타임 프로세스는 없다.
+
+0.3.0부터 분야 중립 **핵심 팩(core)**과 **개발 팩(dev)**이 나뉘어 있다. 비개발 작업(글쓰기, 사무, 연구 등)에는 core만 켜서 쓴다 — 이 템플릿은 비개발자용 하네스 빌더 앱의 기반이기도 하다.
 
 ## 시작하기 (≈ 10분)
 
-1. 이 폴더를 프로젝트에 복사한다 (GitHub Template로 쓰면 그대로, 기존 프로젝트면 [도입](#기존-프로젝트에-도입) 참고).
-2. `chmod +x .harness/verify .harness/integrity-check .harness/sync .harness/memory-check .harness/manifest .harness/selftest` 후 `.harness/selftest`로 스크립트가 이 환경에서 동작하는지 확인
-3. CLI에서 `harness-init` skill 실행 (Claude Code `/harness-init`, Codex `$harness-init`) — 프로젝트 정보, 검증 명령, baseline을 대화로 채운다.
-4. `.harness/verify quick`이 `VERIFY: PASS`로 끝나는지 확인한다. (`NOT_CONFIGURED`는 통과가 아니다.)
-5. **Codex를 쓴다면**: 프로젝트를 trusted로 표시하고 `/hooks`에서 hook 정의를 검토·신뢰한다. 그 전에는 `.codex/`의 설정·hook·규칙이 로드되지 않는다.
+1. `harness` 바이너리를 준비한다: Release에서 OS에 맞는 파일을 받거나, `cd tools/harness && cargo build --release`.
+2. 프로젝트 폴더에 설치: `harness install <폴더> --packs core,dev --targets claude,codex` (개발이 아니면 `--packs core`). 템플릿 파일·바이너리(`.harness/bin/`)·`.gitignore` 항목을 넣고, 진입 문서와 CLI별 설정을 생성한다. 기존 `CLAUDE.md` 등은 `.harness/project/imported/`에 보관된다.
+3. `.harness/selftest`로 이 환경에서 동작하는지 확인한다.
+4. CLI에서 `harness-init` skill 실행 (Claude Code `/harness-init`, Codex `$harness-init`) — 프로젝트 정보, 검증 명령, baseline을 대화로 채운다.
+5. 개발 팩이면 `.harness/verify quick`이 `VERIFY: PASS`로 끝나는지 확인한다. (`NOT_CONFIGURED`는 통과가 아니다.)
+6. **Codex를 쓴다면**: 프로젝트를 trusted로 표시하고 `/hooks`에서 hook 정의를 검토·신뢰한다. 그 전에는 `.codex/`의 설정·hook·규칙이 로드되지 않는다.
 
 ## 사용법
 
@@ -30,37 +33,46 @@ Skill은 설명을 보고 CLI가 자동으로 불러오기도 한다 (예: 테�
 ## 구조
 
 ```
-AGENTS.md                  진입 문서 원본 (지도 + 행동 규칙). Codex가 직접 읽는다
-CLAUDE.md                  @AGENTS.md import + Claude 전용 몇 줄
-.harness/                  ── vendor 중립 원본 ──
-  roles.md                 7개 Role의 책임/제약/실행 위치/Tier
-  workflows/               triage, requirements, feature, bugfix, refactor, investigation, escalation(중단·완료 판정), memory(기억 규칙)
-  skills/<name>/SKILL.md   Agent Skills 형식 원본: workflow 7 + 지식 5(coding, testing, reviewing, git-rules, kotlin 예시) + retro + harness-init
-  templates/               prd, ticket(큰 기능 분할), handoff(전달 형식), report(완료 판정), current(작업 상태), hitl-loop.sh(사람 개입 재현 절차)
-  verify, integrity-check  Verification Contract 진입점(`verify status`로 증거가 최신인지 확인) / 테스트 약화·범위 이탈·sync 어긋남 경고
-  memory-check             기억 신선도 검사: 경로 존재, 내용 변경(codemap.lock 대조), --stamp로 확인 도장
-  sync                     skills 원본 → .claude/skills, .agents/skills 복사 (--check 어긋남 확인, --remove <name> 삭제). USER_INVOKED 마커가 있는 skill은 CLI별 "사용자만 호출" 설정을 넣어 복사
-  manifest, manifest.lock  하네스 파일 지문 — Bash 등으로 guard를 거치지 않고 바뀐 하네스 파일 경고 (--update로 갱신)
-  out-of-scope/            넣지 않기로 한 개념과 이유, 하네스 변경을 받는 기준
-  selftest                 하네스 스크립트 자체 시험 (임시 복사본에서 실행)
-  hooks/                   guard-bash.sh, guard-paths.sh, session-start.sh (두 CLI가 같은 스크립트를 쓴다)
-  project/                 ★ 프로젝트 소유: project.md, codemap.md(코드 구조 기억) + codemap.lock, coding-standards.md(리뷰어가 적용), verify.conf, tiers.md, baseline.md, skills/
-  state/                   (git 제외) current.md 등 진행 상태
-.claude/                   ── Claude Code 어댑터 ──
-  settings.json            permissions(allow/ask/deny) + PreToolUse·SessionStart hooks
-  agents/*.md              researcher, architect, prd-reviewer, reviewer, debugger
-  skills/                  (생성물) .harness/sync 결과
-.codex/                    ── Codex CLI 어댑터 ──
-  config.toml, hooks.json  sandbox/approval 기본값, PreToolUse hooks
-  rules/harness.rules      명령 규칙 (forbidden / prompt)
-  agents/*.toml            같은 5개 Role (sandbox_mode = "read-only")
-.agents/skills/            (생성물) Codex가 읽는 skill 위치
-docs/                      prd/, tickets/, decisions.md, adr/, glossary.md, improvements.md (프로젝트 소유, 커밋 대상. tickets·adr·glossary는 필요할 때 생긴다)
+── 원본 (사람이 고치는 곳) ──
+.harness/harness.toml      켜진 팩·대상 CLI·skill 표·명령/파일 권한·안전망·분량 예산
+.harness/rules/<팩>/*.md   규칙. frontmatter의 load로 언제 context에 들어갈지 정한다 (아래 "규칙의 로딩 방식")
+.harness/agents/*.md       Role 정의 (도구 중립: tier, tools) → .claude/agents, .codex/agents
+.harness/skills/<name>/    Agent Skills 원본: workflow 7 + 지식 5(coding, testing, reviewing, git-rules, kotlin 예시) + retro + harness-init
+.harness/workflows/        triage, requirements, feature, bugfix, refactor, investigation, escalation, memory
+.harness/roles.md          7개 Role의 책임/제약/실행 위치/Tier
+.harness/templates/        prd, ticket, handoff, report, current, hitl-loop.sh
+.harness/out-of-scope/     넣지 않기로 한 개념과 이유, 하네스 변경을 받는 기준
+.harness/project/          ★ 프로젝트 소유: project.md, codemap.md(+lock), coding-standards.md, verify.conf, tiers.md, baseline.md, rules/, skills/
+── 도구 ──
+.harness/bin/harness       바이너리 (git 제외, install/upgrade가 넣는다). 원본 코드는 tools/harness/
+.harness/verify, integrity-check, memory-check, manifest, sync, restore, selftest, hooks/*.sh
+                           바이너리를 부르는 셸 껍데기 (사용법·출력은 0.2.0과 같다). 바이너리가 없으면 guard는 막는 쪽으로 끝난다
+.harness/template.lock     설치한 템플릿 파일의 지문 — upgrade가 사용자 수정 여부를 판단하는 기준
+.harness/state/            (git 제외) current.md 등 진행 상태, backup/(수정 전 원본), upgrade/(충돌 시 새 버전)
+── 생성물 (harness generate, 직접 고치지 않는다) ──
+AGENTS.md, CLAUDE.md       진입 문서. always 규칙을 이어 붙이고 지도·skill 표·subagent 목록을 만든다
+.claude/                   settings.json(permissions + hooks), agents/, rules/(paths 규칙), skills/
+.codex/                    config.toml, hooks.json, rules/harness.rules, agents/
+.agents/skills/            Codex가 읽는 skill
+docs/                      prd/, tickets/, decisions.md, adr/, glossary.md, improvements.md (프로젝트 소유, 커밋 대상)
 ```
 
-**소유권**: `.harness/project/`, `docs/`, `.harness/state/`는 프로젝트 것이다. 나머지는 템플릿 소유이며 업데이트 대상이다. 프로젝트별 규칙은 `project/`에 두고 템플릿 파일을 직접 고치지 않는 것이 업데이트를 쉽게 한다.
+**소유권**: `.harness/project/`, `docs/`, `.harness/state/`는 프로젝트 것이다. 나머지 원본은 템플릿 소유이며 `harness upgrade`가 올린다 — 사용자가 고친 파일은 덮지 않는다. 생성물은 원본에서 다시 만들어지므로 고치지 않는다(`generate --check`와 `verify full`이 어긋남을 경고한다).
 
-**Skill을 고칠 때**: 원본(`.harness/skills/` 또는 `.harness/project/skills/`)을 고치고 `.harness/sync`를 실행한다. 하네스 파일을 의도적으로 바꿨으면 검토 후 `.harness/manifest --update`. `verify full`이 어긋남을 경고한다. symlink 대신 복사를 쓰는 이유는 Windows와 도구 호환성 때문이다. 원본 frontmatter는 Agent Skills 표준 필드(`name`, `description`)만 쓴다 — CLI 전용 필드를 넣으면 다른 도구에서 거부될 수 있다. "사용자만 호출"처럼 CLI별 설정이 필요하면 원본 폴더에 `USER_INVOKED` 마커를 두고 sync가 주입하게 한다.
+**원본을 고칠 때**: 원본을 고치고 `harness generate`(또는 `.harness/sync`로 skill만)를 실행한 뒤, 검토하고 `.harness/manifest --update`. skill 원본 frontmatter는 Agent Skills 표준 필드(`name`, `description`)만 쓴다. "사용자만 호출"은 원본 폴더의 `USER_INVOKED` 마커로 표시하면 생성 때 CLI별 설정이 들어간다. 프로젝트 전용 규칙은 `.harness/project/rules/*.md`에 둔다(팩과 무관하게 항상 켜짐).
+
+### 규칙의 로딩 방식
+
+진입 문서를 "다른 파일을 가리키기만" 하게 만들지 않는다 — 링크를 따라갈지는 모델이 정하고, 0.2.0 시험에서 skill에만 둔 규칙은 잘 지켜지지 않았다(18턴 중 skill 호출 4회, 티켓 제안 규칙 0/2 → 진입 문서로 옮긴 뒤 2/2). 규칙 파일마다 `load`를 정하고, 생성기가 도구가 확실히 로드하는 위치로 보낸다.
+
+| `load` | 쓰는 규칙 | 생성 결과 | 로드 보장 |
+|---|---|---|---|
+| `always` | 놓치면 사고가 나는 규칙 | AGENTS.md (Claude 전용은 CLAUDE.md, `targets: [claude]`) | 도구 (A) |
+| `paths` | 특정 파일을 다룰 때만 (`paths: ["**/*.kt"]`) | Claude `.claude/rules/`(paths 지정) · Codex는 진입 문서의 경로 목록 | Claude A · Codex C |
+| `when` | 상태 조건 (`when: tier=FULL`, `source=compact`) | session-start hook이 조건일 때 주입 | 스크립트 (B) |
+| `on-demand` | 놓쳐도 되는 상세 절차 | 진입 문서에 링크만 (`title`, `when_to_read`) | 모델 (C) |
+
+`always` 합계는 `[budget] always_lines`(기본 100줄)를 넘으면 `generate --check`와 selftest가 실패한다. 쪼개도 전부 로드되므로 토큰은 줄지 않는다 — 예산이 비대해지는 것을 막는다.
 
 ## 세션 간 기억
 
@@ -106,7 +118,10 @@ A = CLI 기본 기능으로 강제, B = hook/script로 강제, C = 자연어 지
 | 작업 상태 기록 (`current.md` 갱신) | C (+ 빠뜨린 변경 파일은 `scope:` 경고로 감지, 압축 직후 hook이 대조를 요구) | 동일 |
 | 하네스 파일 임의 수정 | **B** guard-paths.sh(Edit/Write 차단) + `manifest`(다른 경로로 바뀐 것 감지) | **B** 같은 hook (apply_patch) + `manifest` |
 | 비밀 정보 커밋 | **B** `integrity-check`가 추가된 줄·새 파일에서 키·토큰 모양을 경고 (값은 출력 안 함). 차단은 아님 | 동일 |
-| 사용자 전용 skill (`retro`, `harness-init`) | **A** sync가 `disable-model-invocation: true` 주입 | **A** sync가 `agents/openai.yaml`에 `allow_implicit_invocation: false` 주입 |
+| 사용자 전용 skill (`retro`, `harness-init`) | **A** generate가 `disable-model-invocation: true` 주입 | **A** generate가 `agents/openai.yaml`에 `allow_implicit_invocation: false` 주입 |
+| 수정 전 원본 보관과 되돌리기 (0.3.0) | **B** guard-paths가 허용 직전에 `.harness/state/backup/`에 보관, `.harness/restore` | **B** 같은 hook (apply_patch의 Add/Update/Delete) |
+| 작업 폴더 밖 파일 수정 (0.3.0) | **B** guard-paths 차단 (시스템 임시 폴더 제외, `[safety] workspace_only`) | **B** 같은 hook |
+| 생성물과 원본의 일치, 진입 문서 분량 | **B** `generate --check` (integrity-check·`verify full`이 부름) + selftest | 동일 |
 
 C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감지**를 기본으로 하고, 되돌릴 수 없는 행동과 비밀 노출만 막는다. Bash 규칙과 가드의 정규식은 **보안 경계가 아니다** — 공식 문서도 같은 프로그램을 다른 형태로 호출하면 규칙에 걸리지 않는다고 명시한다. 실수 방지용으로 본다.
 
@@ -130,7 +145,7 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 
 ### 시험 결과 (2026-10-03, Claude Code 2.1.284)
 
-**1. 스크립트 자체 시험** — `.harness/selftest` 221건 통과 (2026-10-16, 0.2.0. Python 3.11 미만이면 TOML 파싱 6건을 건너뛰어 215건). 하네스를 고치거나 템플릿을 업데이트한 뒤 다시 돌린다 (임시 복사본에서 실행, 공백이 든 경로 포함).
+**1. 스크립트 자체 시험** — `.harness/selftest` 221건 통과 (2026-10-16, 0.2.0. Python 3.11 미만이면 TOML 파싱 6건을 건너뛰어 215건). 하네스를 고치거나 템플릿을 업데이트한 뒤 다시 돌린다 (임시 복사본에서 실행, 공백이 든 경로 포함). **0.3.0: 278건 통과** (2026-12-10, Linux, 바이너리 이식·generate·팩·안전망·install/upgrade 시험 포함).
 
 | 대상 | 확인하는 것 |
 |---|---|
@@ -217,6 +232,8 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 
 **4. 시험하지 않은 것과 한계**
 
+- **0.3.0**: 규칙 분리·번호 변경(11 → 13개) 뒤의 실제 세션 시험은 아직 하지 않았다 (selftest만). 생성된 문장은 0.2.0과 거의 같지만, 같은 통과율이라는 근거는 없다
+- 0.3.0의 Windows: CI에 selftest(Git Bash)와 빌드를 넣었지만 실제 실행은 확인하지 않았다. Codex의 `paths` 규칙은 진입 문서의 목록(C)일 뿐이다. 셸의 `rm`으로 지운 파일은 자동 보관되지 않는다 (파일 도구·apply_patch만)
 - Codex CLI 세션 전체 (`.codex/`, `.agents/`는 문서 기준으로만 작성. `harness.rules`만 `codex execpolicy check`로 확인)
 - 0.2.0 행동 규칙 중 테스트 seam 합의와 ADR 기준은 세션 시험을 하지 않았다. 나머지는 3-1 참고 (각 1~2회 실행). 아직 세션으로 확인하지 않은 것: FULL에서 확인을 기다리는 규칙(1차에서는 확인 없이 진행했고, 규칙 1로 옮긴 뒤 미시험), 대화형 세션에서의 티켓 제안
 - Windows
@@ -225,23 +242,24 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 
 ## 기존 프로젝트에 도입
 
-1. 템플릿의 `README.md`는 복사하지 않는다 (프로젝트 README를 덮어쓴다). 기존 `CLAUDE.md`/`AGENTS.md`/`.claude/`/`.codex/`가 있으면 **덮어쓰지 않는다.**
-   - 지침 파일: 기존 내용을 `.harness/project/project.md`의 "프로젝트 고유 규칙"으로 옮기거나, 기존 `CLAUDE.md` 상단에 `@AGENTS.md` 한 줄을 추가한다.
-   - `.claude/settings.json`, `.codex/hooks.json`: `permissions`와 `hooks` 항목을 병합한다.
+1. `harness install <프로젝트>` — 기존 `AGENTS.md`/`CLAUDE.md`/`.claude/settings.json`/`.codex/`의 설정 파일은 `.harness/project/imported/`에 보관되고 생성물로 바뀐다. 보관된 규칙은 `.harness/project/rules/*.md`(load: always 등)로 옮기고, 권한은 `.harness/harness.toml`의 `[[permissions]]`로 옮긴 뒤 `harness generate`.
 2. `harness-init` — 빌드/테스트/CI를 조사해 `verify.conf`를 연결하고, 이미 실패하는 검증을 `baseline.md`에 기록한다.
 3. 테스트가 없는 코드를 건드릴 때는 refactor/bugfix 워크플로가 characterization test를 요구한다. 전체 코드를 바꾸지 않는다.
-4. Monorepo: 하위 디렉터리에 `AGENTS.md`(+ `CLAUDE.md`)를 추가하면 두 CLI 모두 그 디렉터리 작업 시 읽는다. 검증 범위는 `.harness/verify quick <scope>`로 넘긴다.
+4. Monorepo: 검증 범위는 `.harness/verify quick <scope>`로 넘긴다. 디렉터리별 규칙은 `load: paths` 규칙으로 둔다.
 
 ## 업데이트
 
-`.harness/VERSION`으로 템플릿 버전을 표시한다. **템플릿 소유 경로만 복사**한다.
+새 버전의 `harness` 바이너리로 `harness upgrade <프로젝트>`. 바이너리에 든 템플릿과 `.harness/template.lock`(설치 때의 지문)을 비교해 파일마다 정한다.
 
-```bash
-# 템플릿 체크아웃이 ../ai-harness-template 에 있을 때 (먼저 --dry-run으로 확인)
-rsync -av --dry-run --exclude='.harness/project/' --exclude='.harness/state/' \
-  ../ai-harness-template/{AGENTS.md,CLAUDE.md,.claude,.codex,.agents,.harness} ./
-```
-`.claude/settings.json`이나 `.codex/`를 프로젝트에서 수정했다면 diff를 보고 수동 병합한다. 복사 후 `.harness/sync`를 실행하고, 결과를 검토한 뒤 `.harness/manifest --update`로 하네스 파일 지문을 갱신한다 (설정을 병합했다면 그 상태가 새 기준이 된다).
+| 지금 파일 | 새 템플릿 | 결과 |
+|---|---|---|
+| 설치 때 그대로 | 바뀜 | 새 버전으로 바꾼다 |
+| 사용자가 고침 | 그대로 | 사용자 것을 둔다 |
+| 사용자가 고침 | 바뀜 | **충돌** — 사용자 것을 두고 새 버전을 `.harness/state/upgrade/`에 남겨 알린다 |
+| 사용자가 지움 | — | 다시 만들지 않는다 |
+| 템플릿에서 빠짐 | — | 사용자가 안 고쳤으면 지운다 |
+
+그다음 바이너리를 바꾸고 생성물을 다시 만든다. 0.2.0 이하(`template.lock` 없음)에서 올릴 때는 `harness upgrade --adopt` — 지금 파일과 다른 템플릿 파일은 모두 충돌로 남긴다.
 
 ## 제거
 
@@ -250,6 +268,23 @@ rsync -av --dry-run --exclude='.harness/project/' --exclude='.harness/state/' \
 ## 개선 루프
 
 같은 실수·같은 교정·불필요하게 긴 Workflow·**하네스를 우회한 경험**은 `docs/improvements.md`에 한 줄 남긴다. AI는 기록과 제안만 하고, 하네스 파일은 사용자 승인 후(`HARNESS_UNLOCK=1`로 CLI 실행 또는 직접 편집) 고친다. 몇 주 써 보고 쓰이지 않는 규칙·단계는 **삭제**한다. 우회가 잦은 구성요소는 너무 무거운 것이다.
+
+## 0.3.0에서 바뀐 것
+
+대상이 넓어졌다: 하네스를 어려워하는 비개발자가 앱으로 쓰는 경우까지. 그래서 Windows 동작, 개발 외 분야, 되돌리기, 짧은 진입 문서를 우선했다.
+
+| 변경 | 이유 |
+|---|---|
+| 셸 스크립트 → 단일 바이너리 `harness` (셸 파일은 껍데기로 남김, 출력 동일) | POSIX `sh`·`awk`·`cksum` 차이 없이 3개 OS에서 같은 동작. 바이너리가 없으면 guard는 막는 쪽 |
+| `harness.toml` + `rules/` + `agents/` 원본에서 CLI별 파일 전체 생성 (`harness generate`) | 0.2.0은 skill만 생성하고 agent·권한·hook은 두 벌을 손으로 맞췄다 |
+| 규칙의 로딩 방식 `always / paths / when / on-demand` | 목적별로 파일을 나누되, 반드시 지킬 규칙은 도구가 로드하는 위치로 |
+| 핵심(core) / 개발(dev) 팩 | 비개발 분야는 core만 켠다. 규칙 4·6·7을 중립 부분과 개발 부분으로 나눔 (규칙 11 → 13개) |
+| 수정 전 원본 자동 보관 + `.harness/restore`, 작업 폴더 밖 수정 차단 | git을 모르는 사용자의 되돌리기 |
+| 진입 문서 분량 예산 | 규칙이 진입 문서로 모이는 추세(0.2.0 교훈)가 비대해지지 않게 |
+| `harness install` / `upgrade` (템플릿 내장, 사용자 수정 보존) | rsync 안내를 대체. 앱이 대신 부를 수 있다 |
+| CI: 3개 OS selftest·빌드, 태그 시 Release | |
+
+보류: 개발 전용 Stop hook·FINAL 게이트(관찰된 실패는 있으나 개발 팩 후순위), 반복 실행 eval(앱의 "시험 실행"과 함께), Gemini 어댑터(CLI 미설치로 확인 불가).
 
 ## 0.2.0에서 바뀐 것
 

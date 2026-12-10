@@ -252,6 +252,28 @@ if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
   expect_rc 1 "generate --check: 손으로 고친 생성물 감지" "$H" generate --check
   expect_out "out of date: AGENTS.md" "generate --check: 어긋난 파일 이름"
   "$H" generate >/dev/null
+
+  # ---------- install / upgrade (0.3.0) ----------
+  I="$TMP/inst dir"
+  expect_rc 0 "install: core 팩만" "$H" install "$I" --packs core
+  [ -f "$I/AGENTS.md" ] && [ -x "$I/.harness/bin/harness" ] && [ -f "$I/.harness/template.lock" ] && [ -x "$I/.harness/verify" ] && ok || bad "install: 진입 문서·바이너리·lock·실행 권한"
+  grep -q "Final PRD" "$I/AGENTS.md" && bad "install core: 개발 규칙 없음" || ok
+  grep -q '^\.harness/bin/$' "$I/.gitignore" && ok || bad "install: .gitignore에 바이너리·상태 제외"
+  expect_rc 1 "install: 이미 설치된 폴더는 거부" "$H" install "$I"
+  setlock() { awk -v f="$1" -v s="$2" 'BEGIN{FS=OFS="\t"} $2==f{$1=s} {print}' "$I/.harness/template.lock" > "$TMP/lock" && cp "$TMP/lock" "$I/.harness/template.lock"; }
+  OLD=$(printf 'old\n' | cksum | cut -d' ' -f1)
+  echo "- 내가 더한 규칙" >> "$I/.harness/rules/core/r20-decisions.md"           # 사용자 수정
+  F=.harness/workflows/escalation.md; printf 'old\n' > "$I/$F"; setlock "$F" "$OLD"   # 템플릿만 바뀐 경우
+  G=.harness/workflows/memory.md; printf 'mine\n' > "$I/$G"; setlock "$G" "$OLD"      # 둘 다 바뀐 경우
+  rm "$I/.harness/skills/retro/SKILL.md"                                             # 사용자가 지운 파일
+  expect_rc 0 "upgrade" "$H" upgrade "$I"
+  expect_out "사용자 수정 유지 2" "upgrade: 사용자 수정 수 (규칙 + packs를 고른 harness.toml)"
+  grep -q "내가 더한 규칙" "$I/.harness/rules/core/r20-decisions.md" && grep -q "내가 더한 규칙" "$I/AGENTS.md" && ok || bad "upgrade: 사용자 수정 유지 + 생성물 반영"
+  cmp -s "$I/$F" "$F" && ok || bad "upgrade: 사용자가 안 고친 파일은 새 버전으로"
+  [ "$(cat "$I/$G")" = mine ] && [ -f "$I/.harness/state/upgrade/$G" ] && ok || bad "upgrade: 충돌은 지금 파일을 두고 새 버전을 따로 남김"
+  expect_out "충돌 — $G" "upgrade: 충돌 알림"
+  [ ! -e "$I/.harness/skills/retro/SKILL.md" ] && ok || bad "upgrade: 사용자가 지운 파일은 다시 만들지 않음"
+  (cd "$I" && .harness/bin/harness generate --check >/dev/null) && ok || bad "upgrade 후 generate --check 일치"
 fi
 
 # ---------- memory-check ----------
