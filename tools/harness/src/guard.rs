@@ -60,18 +60,16 @@ fn backup_bash_targets(input: &str) {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(input) else { return };
     let Some(cmd) = v["tool_input"]["command"].as_str() else { return };
     let root = hook_root();
-    let (workspace_only, keep_backup) = safety_flags(&root);
+    let (_, keep_backup) = safety_flags(&root);
     if !keep_backup {
         return;
     }
     let cwd = v["cwd"].as_str().map(str::to_string).unwrap_or_else(|| root.clone());
     for t in bash_write_targets(cmd) {
-        let abs = if std::path::Path::new(&t).is_absolute() { t.clone() } else { format!("{cwd}/{t}") };
-        let abs = crate::safety::normalize(std::path::Path::new(&abs)).to_string_lossy().into_owned();
-        if workspace_only && !crate::safety::inside_workspace(&root, &abs) || !abs.starts_with(&root) {
-            continue;
-        }
-        backup_tree(std::path::Path::new(&root), &rel_path(&root, &abs), 0);
+        let abs = if is_abs_str(&t, cfg!(windows)) { t.clone() } else { format!("{cwd}/{t}") };
+        // 작업 폴더 밖은 보관하지 않는다 (workspace_only 와 무관하게 root 아래만)
+        let Some(rel) = rel_to_root(&root, &abs, cfg!(windows)) else { continue };
+        backup_tree(std::path::Path::new(&root), &rel, 0);
     }
 }
 
@@ -84,7 +82,8 @@ fn backup_tree(root: &std::path::Path, rel: &str, depth: usize) {
         }
         let Ok(rd) = std::fs::read_dir(&p) else { return };
         for e in rd.flatten().take(200) {
-            let child = format!("{}/{}", rel.trim_end_matches('/'), e.file_name().to_string_lossy());
+            let name = e.file_name().to_string_lossy().into_owned();
+            let child = if rel.is_empty() { name } else { format!("{}/{name}", rel.trim_end_matches('/')) };
             backup_tree(root, &child, depth + 1);
         }
     } else {
@@ -228,6 +227,23 @@ mod tests {
         assert_eq!(t("perl -0pi -e 's/a/b/' '원고/1화.md'"), vec!["원고/1화.md"]);
         assert_eq!(t("sed -i.bak -e 's/a/b/' x.md"), vec!["x.md"]);
     }
+
+    #[test]
+    fn windows_path_forms() {
+        use super::{path_block_with as pb, rel_path_with as rp};
+        let root = r"C:\Users\Me\proj";
+        for t in [r"C:\Users\Me\proj\AGENTS.md", "C:/Users/Me/proj/AGENTS.md", "/c/Users/Me/proj/AGENTS.md", r"\\?\C:\Users\Me\proj\AGENTS.md", "c:/users/me/PROJ/agents.md"] {
+            assert!(pb(&rp(root, t, true), false, true).is_some(), "{t}");
+        }
+        for t in [r"C:\Users\Me\proj\.harness\workflows\x.md", "/c/Users/Me/proj/.Harness/x.md", r"C:\Users\Me\proj\.CLAUDE\settings.json", "C:/Users/Me/proj/.git/config", "C:/Users/Me/proj/app/.ENV"] {
+            assert!(pb(&rp(root, t, true), false, true).is_some(), "{t}");
+        }
+        assert!(pb(&rp(root, "C:/Users/Me/proj/.harness/x.md", true), true, true).is_none()); // unlock
+        assert!(pb(&rp(root, r"C:\Users\Me\proj\src\A.kt", true), false, true).is_none());
+        assert!(pb(&rp(root, "C:/Users/Me/proj/.harness/state/current.md", true), false, true).is_none());
+        // POSIX 에서는 대소문자를 구분한다
+        assert!(pb("Agents.md", false, false).is_none());
+    }
 }
 
 /// 수정 대상 경로: Claude Code(file_path, notebook_path), Codex apply_patch(command/input 안의 *** … File: 줄).
@@ -253,9 +269,16 @@ pub fn edit_targets(input: &str) -> Vec<String> {
     out
 }
 
+/// root 기준 상대 경로 (구분자는 항상 `/`). root 밖이면 정리한 경로 그대로.
 pub fn rel_path(root: &str, p: &str) -> String {
-    let r = p.strip_prefix(&format!("{root}/")).unwrap_or(p);
-    r.strip_prefix("./").unwrap_or(r).to_string()
+    rel_path_with(root, p, cfg!(windows))
+}
+
+pub fn rel_path_with(root: &str, p: &str, win: bool) -> String {
+    match rel_to_root(root, p, win) {
+        Some(r) => r,
+        None => norm_path(p, win),
+    }
 }
 
 pub fn paths() -> i32 {
@@ -297,19 +320,32 @@ pub fn safety_flags(root: &str) -> (bool, bool) {
 
 /// 차단 사유. None이면 허용.
 pub fn path_block(rel: &str, unlock: bool) -> Option<&'static str> {
-    if any_glob(&[".env", ".env.*", "*/.env", "*/.env.*"], rel) && !any_glob(&["*.example", "*.sample"], rel) {
+    path_block_with(rel, unlock, cfg!(windows))
+}
+
+/// win이면 대소문자를 구분하지 않는다 (`agents.MD`, `.Harness/x` 도 같은 파일이다).
+pub fn path_block_with(rel: &str, unlock: bool, win: bool) -> Option<&'static str> {
+    let lower;
+    let rel = if win {
+        lower = rel.to_lowercase();
+        lower.as_str()
+    } else {
+        rel
+    };
+    let g = |pats: &[&str]| pats.iter().any(|p| if win { glob(&p.to_lowercase(), rel) } else { glob(p, rel) });
+    if g(&[".env", ".env.*", "*/.env", "*/.env.*"]) && !g(&["*.example", "*.sample"]) {
         return Some("비밀 파일은 수정하지 않습니다. 필요한 변수 이름만 사용자에게 안내하세요");
     }
-    if any_glob(&["*.pem", "*.key", "*id_rsa*", "*id_ed25519*", "*.p12", "*.jks"], rel) {
+    if g(&["*.pem", "*.key", "*id_rsa*", "*id_ed25519*", "*.p12", "*.jks"]) {
         return Some("키 파일은 수정하지 않습니다");
     }
-    if any_glob(&[".git/*", "*/.git/*"], rel) {
+    if g(&[".git/*", "*/.git/*"]) {
         return Some(".git 내부는 수정하지 않습니다");
     }
-    if unlock || any_glob(&[".harness/state/*", ".harness/project/*"], rel) {
+    if unlock || g(&[".harness/state/*", ".harness/project/*"]) {
         return None;
     }
-    if any_glob(&[".harness/*", "AGENTS.md", "CLAUDE.md", ".claude/*", ".codex/*", ".agents/*", ".gemini/*", ".geminiignore"], rel) {
+    if g(&[".harness/*", "AGENTS.md", "CLAUDE.md", ".claude/*", ".codex/*", ".agents/*", ".gemini/*", ".geminiignore"]) {
         return Some("하네스 파일은 사용자 승인 후에만 수정합니다. docs/improvements.md에 제안을 기록하고 사용자에게 확인하세요 (승인 시 HARNESS_UNLOCK=1)");
     }
     None

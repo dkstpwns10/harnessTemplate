@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 /// 루트: HARNESS_ROOT(껍데기 스크립트가 넘김) → `.harness/`가 있는 상위 폴더 → 현재 폴더.
 pub fn project_root() -> PathBuf {
     if let Some(r) = env_nonempty("HARNESS_ROOT") {
-        return PathBuf::from(r);
+        return PathBuf::from(native_path(&r));
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut d: Option<&Path> = Some(&cwd);
@@ -20,10 +20,10 @@ pub fn project_root() -> PathBuf {
 /// hook용 루트: CLAUDE_PROJECT_DIR → HARNESS_ROOT → git 최상위 → 현재 폴더 (0.2.0과 같은 우선순위 + 껍데기 경로).
 pub fn hook_root() -> String {
     if let Some(r) = env_nonempty("CLAUDE_PROJECT_DIR") {
-        return r;
+        return native_path(&r);
     }
     if let Some(r) = env_nonempty("HARNESS_ROOT") {
-        return r;
+        return native_path(&r);
     }
     let top = git_out(&["rev-parse", "--show-toplevel"]);
     let top = top.trim();
@@ -31,6 +31,102 @@ pub fn hook_root() -> String {
         return top.to_string();
     }
     std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| ".".into())
+}
+
+// ---------------------------------------------------------------- 경로 정규화 (Windows 형태 포함)
+//
+// Windows에서 들어오는 경로: `C:\Users\x`, `C:/Users/x`, Git Bash `/c/Users/x`, `/cygdrive/c/x`,
+// `\\?\C:\x`(canonicalize 결과), 대소문자만 다른 같은 경로. 모두 글자만으로 같은 형태("C:/Users/x")로 만든다.
+// `win`이 false면 POSIX 규칙(백슬래시는 파일 이름 글자, 대소문자 구분)이다. 단위 테스트는 어느 OS에서나 win=true를 시험한다.
+
+/// OS가 Windows일 때만 정규화한 경로 (Git Bash `/c/x` → `C:/x`, 백슬래시 → `/`). 다른 OS는 그대로.
+pub fn native_path(s: &str) -> String {
+    if cfg!(windows) { norm_path(s, true) } else { s.to_string() }
+}
+
+fn drive_len(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+/// 글자만으로 경로를 정리한다: 구분자 통일, `.`·`..`·중복 `/` 제거, Windows는 접두사(`\\?\`, `/c/`) 정리.
+/// 반환: 절대 경로는 `/…`, `C:/…`, `//서버/…`로 시작하고 상대 경로는 그대로 상대다 (`..`로 시작할 수 있음).
+pub fn norm_path(s: &str, win: bool) -> String {
+    let mut t = if win { s.replace('\\', "/") } else { s.to_string() };
+    if win {
+        for pre in ["//?/", "//./"] {
+            if let Some(r) = t.strip_prefix(pre) {
+                t = match r.strip_prefix("UNC/").or_else(|| r.strip_prefix("unc/")) {
+                    Some(u) => format!("//{u}"),
+                    None => r.to_string(),
+                };
+                break;
+            }
+        }
+        let rest = t.strip_prefix("/cygdrive").unwrap_or(&t).to_string();
+        let b = rest.as_bytes();
+        // Git Bash / MSYS: `/c` 또는 `/c/…` → `C:/…`
+        if b.len() >= 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && (b.len() == 2 || b[2] == b'/') {
+            t = format!("{}:{}", (b[1] as char).to_ascii_uppercase(), &rest[2..]);
+            if t.len() == 2 {
+                t.push('/');
+            }
+        }
+    }
+    let (prefix, body): (String, &str) = if win && drive_len(&t) {
+        let d = format!("{}:", (t.as_bytes()[0] as char).to_ascii_uppercase());
+        match t[2..].strip_prefix('/') {
+            Some(r) => (format!("{d}/"), r),
+            None => (d, &t[2..]),
+        }
+    } else if win && t.starts_with("//") && !t.starts_with("///") {
+        ("//".to_string(), &t[2..])
+    } else if let Some(r) = t.strip_prefix('/') {
+        ("/".to_string(), r)
+    } else {
+        (String::new(), &t[..])
+    };
+    let rooted = prefix.ends_with('/');
+    let mut stack: Vec<&str> = Vec::new();
+    for c in body.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                if matches!(stack.last(), Some(l) if *l != "..") {
+                    stack.pop();
+                } else if !rooted {
+                    stack.push("..");
+                }
+            }
+            other => stack.push(other),
+        }
+    }
+    let joined = stack.join("/");
+    if joined.is_empty() && prefix.is_empty() { ".".into() } else { format!("{prefix}{joined}") }
+}
+
+/// 드라이브·루트가 있는 절대 경로인가. Windows에서는 `/etc/x`(드라이브 없는 루트 경로)도 절대로 본다 — 작업 폴더 상대로 붙이면 안 된다.
+pub fn is_abs_str(s: &str, win: bool) -> bool {
+    if win { s.starts_with('/') || s.starts_with('\\') || drive_len(s) } else { s.starts_with('/') }
+}
+
+/// `p`가 `root` 안(같거나 아래)이면 root 기준 상대 경로("" = root 자신). 상대 `p`는 root 아래로 본다.
+/// win이면 대소문자를 구분하지 않고 비교하되, 돌려주는 상대 경로는 `p`의 원래 글자다.
+pub fn rel_to_root(root: &str, p: &str, win: bool) -> Option<String> {
+    let nr = norm_path(root, win);
+    let np = if is_abs_str(p, win) { norm_path(p, win) } else { norm_path(&format!("{nr}/{p}"), win) };
+    let (a, b) = if win { (nr.to_lowercase(), np.to_lowercase()) } else { (nr.clone(), np.clone()) };
+    if a.len() > b.len() || !b.starts_with(&a) || !np.is_char_boundary(a.len()) {
+        return None;
+    }
+    let tail = &np[a.len()..];
+    if tail.is_empty() {
+        return Some(String::new());
+    }
+    if a.ends_with('/') {
+        return Some(tail.to_string());
+    }
+    tail.strip_prefix('/').map(str::to_string)
 }
 
 pub fn env_nonempty(k: &str) -> Option<String> {
@@ -187,10 +283,6 @@ pub fn glob(pat: &str, s: &str) -> bool {
     pi == p.len()
 }
 
-pub fn any_glob(pats: &[&str], s: &str) -> bool {
-    pats.iter().any(|p| glob(p, s))
-}
-
 pub fn today() -> String {
     cmd_out("date", &["+%Y-%m-%d"]).unwrap_or_else(|| civil(now_secs()).0)
 }
@@ -238,4 +330,67 @@ pub fn tail(text: &str, n: usize) -> String {
     let v: Vec<&str> = text.lines().collect();
     let start = v.len().saturating_sub(n);
     v[start..].iter().map(|l| format!("{l}\n")).collect()
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn norm_windows_forms() {
+        for (i, o) in [
+            (r"C:\Users\x\p", "C:/Users/x/p"),
+            ("C:/Users/x/p", "C:/Users/x/p"),
+            ("c:/Users/x/p/", "C:/Users/x/p"),
+            ("/c/Users/x/p", "C:/Users/x/p"),
+            ("/cygdrive/d/work", "D:/work"),
+            (r"\\?\C:\Users\x", "C:/Users/x"),
+            (r"\\?\UNC\srv\share\a", "//srv/share/a"),
+            ("C:/a/./b/../c", "C:/a/c"),
+            (r"C:\a\..\..\b", "C:/b"),
+            ("/c", "C:/"),
+            ("src\\A.kt", "src/A.kt"),
+            ("../x", "../x"),
+            ("a/../../x", "../x"),
+        ] {
+            assert_eq!(norm_path(i, true), o, "{i}");
+        }
+        // POSIX: 백슬래시·대소문자는 그대로
+        assert_eq!(norm_path(r"/p/a\b/../C", false), r"/p/C");
+        assert_eq!(norm_path("/p/./a//b/", false), "/p/a/b");
+        assert_eq!(norm_path("/p/../outside.txt", false), "/outside.txt");
+        assert_eq!(norm_path("/../x", false), "/x");
+    }
+
+    #[test]
+    fn rel_windows() {
+        let r = |root: &str, p: &str| rel_to_root(root, p, true);
+        let root = r"C:\Users\Me\proj";
+        assert_eq!(r(root, r"C:\Users\Me\proj\AGENTS.md").as_deref(), Some("AGENTS.md"));
+        assert_eq!(r(root, "C:/Users/Me/proj/.harness/x.md").as_deref(), Some(".harness/x.md"));
+        assert_eq!(r(root, "/c/Users/Me/proj/src/A.kt").as_deref(), Some("src/A.kt"));
+        assert_eq!(r(root, r"\\?\C:\Users\Me\proj\CLAUDE.md").as_deref(), Some("CLAUDE.md"));
+        assert_eq!(r(root, "c:/users/me/PROJ/Agents.md").as_deref(), Some("Agents.md")); // 대소문자 무시
+        assert_eq!(r("/c/Users/Me/proj", r"C:\Users\Me\proj\a.txt").as_deref(), Some("a.txt")); // 루트가 Git Bash 형태
+        assert_eq!(r(root, "src/A.kt").as_deref(), Some("src/A.kt")); // 상대는 root 아래
+        assert_eq!(r(root, "C:/Users/Me/proj").as_deref(), Some(""));
+        assert_eq!(r(root, "C:/Users/Me/project/a").as_deref(), None); // 이름만 비슷한 형제 폴더
+        assert_eq!(r(root, "C:/Users/Me/proj/../outside.txt"), None);
+        assert_eq!(r(root, "../escape.txt"), None);
+        assert_eq!(r(root, "D:/Users/Me/proj/a"), None); // 다른 드라이브
+        assert_eq!(r(root, "/etc/hosts"), None); // 드라이브 없는 루트 경로는 작업 폴더가 아니다
+        assert_eq!(r(r"\\?\C:\Users\Me\proj", "/c/users/me/proj/x").as_deref(), Some("x"));
+        // POSIX 규칙
+        assert_eq!(rel_to_root("/p", "/p/AGENTS.md", false).as_deref(), Some("AGENTS.md"));
+        assert_eq!(rel_to_root("/p", "/P/AGENTS.md", false), None);
+        assert_eq!(rel_to_root("/p", "/p/../outside.txt", false), None);
+        assert_eq!(rel_to_root("/", "/etc/x", false).as_deref(), Some("etc/x"));
+    }
+
+    #[test]
+    fn abs_forms() {
+        assert!(is_abs_str("/etc/hosts", true) && is_abs_str(r"C:\a", true) && is_abs_str("c:/a", true) && is_abs_str(r"\\?\C:\a", true));
+        assert!(!is_abs_str("src/a", true) && !is_abs_str(r"src\a", true));
+        assert!(!is_abs_str(r"C:\a", false));
+    }
 }

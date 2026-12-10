@@ -4,7 +4,7 @@
 
 use crate::util::*;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 const DIR: &str = ".harness/state/backup";
 const KEEP_DAYS: i64 = 14;
@@ -45,34 +45,53 @@ fn write_index(root: &Path, es: &[Entry]) {
     let _ = fs::write(index_path(root), text);
 }
 
-/// 경로를 글자 그대로 정리한다 (`a/./b/../c` → `a/c`). 실제 파일이 없어도 된다.
-pub fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push("..");
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 /// 작업 폴더 안인가. 시스템 임시 폴더는 예외로 허용한다.
 pub fn inside_workspace(root: &str, target: &str) -> bool {
-    let root = normalize(Path::new(root));
-    let t = Path::new(target);
-    let abs = if t.is_absolute() { normalize(t) } else { normalize(&root.join(t)) };
-    if abs.starts_with(&root) {
+    let tmp = std::env::temp_dir();
+    let tmps: Vec<String> = [tmp.to_string_lossy().into_owned(), fs::canonicalize(&tmp).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+    let win = cfg!(windows);
+    if inside_with(root, target, win, &tmps) {
         return true;
     }
-    let tmp = normalize(&std::env::temp_dir());
-    let canon_tmp = fs::canonicalize(&tmp).unwrap_or(tmp.clone());
-    abs.starts_with(&tmp) || abs.starts_with(&canon_tmp) || abs.starts_with("/tmp")
+    // Windows: 8.3 짧은 이름(RUNNER~1)·심볼릭 링크처럼 글자는 다르지만 같은 폴더인 경우 — 실제 경로로 한 번 더 비교한다
+    win && inside_with(&canon_str(root), &canon_str(target), true, &tmps.iter().map(|t| canon_str(t)).collect::<Vec<_>>())
+}
+
+/// 글자 비교만 하는 판정 (단위 테스트용으로 분리).
+pub fn inside_with(root: &str, target: &str, win: bool, tmps: &[String]) -> bool {
+    if rel_to_root(root, target, win).is_some() {
+        return true;
+    }
+    if !win && rel_to_root("/tmp", target, false).is_some() {
+        return true;
+    }
+    tmps.iter().any(|t| !t.is_empty() && is_abs_str(target, win) && rel_to_root(t, target, win).is_some())
+}
+
+/// 존재하는 가장 가까운 상위 폴더까지 canonicalize 하고 나머지는 그대로 붙인다 (없는 파일도 비교할 수 있게).
+fn canon_str(p: &str) -> String {
+    let mut rest: Vec<String> = Vec::new();
+    let mut cur = PathBuf::from(p);
+    loop {
+        if let Ok(c) = fs::canonicalize(&cur) {
+            let mut out = c.to_string_lossy().into_owned();
+            for r in rest.iter().rev() {
+                out.push('/');
+                out.push_str(r);
+            }
+            return out;
+        }
+        match (cur.file_name().map(|n| n.to_string_lossy().into_owned()), cur.parent().map(Path::to_path_buf)) {
+            (Some(n), Some(par)) => {
+                rest.push(n);
+                cur = par;
+            }
+            _ => return p.to_string(),
+        }
+    }
 }
 
 /// 수정 직전에 부른다. 같은 내용이 이미 보관돼 있으면 건너뛴다. 실패해도 작업을 막지 않는다.
@@ -390,5 +409,35 @@ pub fn restore(args: &[String]) -> i32 {
             eprintln!("RESTORE: 보관 파일이 없습니다 ({stored}).");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inside_with;
+
+    #[test]
+    fn workspace_windows_forms() {
+        let root = r"C:\Users\Me\proj";
+        let tmps = vec![r"C:\Users\Me\AppData\Local\Temp".to_string()];
+        let inside = |t: &str| inside_with(root, t, true, &tmps);
+        assert!(inside("C:/Users/Me/proj/a.txt"));
+        assert!(inside(r"C:\Users\Me\proj\sub\a.txt"));
+        assert!(inside("/c/Users/Me/proj/a.txt"));
+        assert!(inside("c:/users/me/PROJ/a.txt"));
+        assert!(inside("src/a.txt"));
+        assert!(inside("C:/Users/Me/AppData/Local/Temp/x.txt")); // 임시 폴더 예외
+        assert!(!inside("/etc/hosts"));
+        assert!(!inside(r"C:\Windows\System32\drivers\etc\hosts"));
+        assert!(!inside("C:/Users/Me/proj/../outside.txt"));
+        assert!(!inside("../escape.txt"));
+        assert!(!inside("D:/Users/Me/proj/a.txt"));
+        assert!(!inside("/tmp/x")); // Windows 에서 /tmp 는 예외가 아니다
+        // POSIX
+        assert!(inside_with("/p", "/p/a", false, &[]));
+        assert!(inside_with("/p", "/tmp/x", false, &[]));
+        assert!(!inside_with("/p", "/etc/hosts", false, &[]));
+        assert!(!inside_with("/p", "/p/../outside.txt", false, &[]));
+        assert!(!inside_with("/p", "../escape.txt", false, &[]));
     }
 }
