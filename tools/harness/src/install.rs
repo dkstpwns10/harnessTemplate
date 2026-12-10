@@ -118,7 +118,7 @@ fn gitignore(dir: &Path) {
 /// 생성물이 될 경로에 이미 사용자 파일(CLAUDE.md 등)이 있으면 .harness/project/imported/ 로 옮겨 둔다.
 fn import_existing(dir: &Path) -> Vec<String> {
     let mut moved = Vec::new();
-    for f in ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".codex/config.toml", ".codex/hooks.json"] {
+    for f in ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".codex/config.toml", ".codex/hooks.json", ".gemini/settings.json"] {
         let p = dir.join(f);
         if p.is_file() {
             let dest = dir.join(".harness/project/imported").join(f);
@@ -186,7 +186,7 @@ pub fn install(args: &[String]) -> i32 {
     if !imported.is_empty() {
         println!("HARNESS INSTALL: 기존 파일을 .harness/project/imported/ 에 보관하고 생성물로 바꿨습니다: {} — 필요한 규칙은 .harness/project/rules/ 로 옮기세요", imported.join(", "));
     }
-    println!("다음: Codex를 쓰면 이 폴더를 trusted로 표시하고 /hooks 에서 hook을 검토·신뢰하세요. 개발 프로젝트면 harness-init skill로 검증 명령을 채웁니다.");
+    println!("다음: Codex를 쓰면 이 폴더를 trusted로 표시하고 /hooks 에서 hook을 검토·신뢰하세요. Gemini CLI는 신뢰하지 않은 폴더의 .gemini/ 를 읽지 않으므로 harness trust --gemini 로 등록하거나 Gemini의 신뢰 대화상자에서 승인하세요. 개발 프로젝트면 harness-init skill로 검증 명령을 채웁니다.");
     rc
 }
 

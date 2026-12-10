@@ -93,6 +93,9 @@ pub fn parse_list(v: &str) -> Vec<String> {
 
 pub fn frontmatter(text: &str) -> (BTreeMap<String, String>, String) {
     let mut fm = BTreeMap::new();
+    // Windows에서 만든 규칙(CRLF)도 같은 규칙으로 읽는다 — 생성물은 LF로 통일
+    let norm = text.replace("\r\n", "\n");
+    let text = norm.as_str();
     let Some(rest) = text.strip_prefix("---\n") else { return (fm, text.to_string()) };
     let Some(end) = rest.find("\n---\n") else { return (fm, text.to_string()) };
     for l in rest[..end].lines() {
@@ -197,8 +200,9 @@ pub fn agents_md(def: &Def, rs: &[Rule]) -> String {
         if !readers.is_empty() {
             line += &format!("{} — 독립 관점이 필요한 Role, 읽기 전용. ", readers.join(" "));
         }
+        let gem = if def.target("gemini") { ", `.gemini/agents/`" } else { "" };
         o += &format!(
-            "## Subagent\n\n{line}책임은 [roles](.harness/roles.md), 정의 원본은 `.harness/agents/`. CLI별 파일(`.claude/agents/`, `.codex/agents/`)은 생성물이다."
+            "## Subagent\n\n{line}책임은 [roles](.harness/roles.md), 정의 원본은 `.harness/agents/`. CLI별 파일(`.claude/agents/`, `.codex/agents/`{gem})은 생성물이다."
         );
         for r in by("section", "agents") {
             o += &format!(" {}", r.body);
@@ -449,6 +453,83 @@ fn claude_path_rule(r: &Rule) -> String {
     format!("---\n# 생성됨: {} 에서 harness generate. 직접 고치지 않는다.\npaths:\n{ps}---\n{}\n", r.src, r.body)
 }
 
+// ---------------------------------------------------------------- gemini
+
+/// Gemini CLI 프로젝트 설정 (.gemini/settings.json).
+/// context.fileName: AGENTS.md를 진입 문서로 읽는다 (GEMINI.md도 남겨 사용자 파일이 있으면 읽힌다).
+/// tools.allowed / tools.exclude: harness.toml [[permissions]]의 allow·deny (ask는 Gemini 기본 동작이 확인이므로 만들지 않는다).
+/// hooks: BeforeTool(guard-bash·guard-paths) · SessionStart · BeforeAgent(prompt-submit). 입력은 --gemini 로 받는다.
+fn gemini_settings(def: &Def) -> String {
+    let (mut allow, mut deny, mut ask) = (Vec::<(String, String)>::new(), Vec::<String>::new(), Vec::<String>::new());
+    for p in def.arr("permissions").into_iter().filter(|p| def.on(&s(p, "pack"))) {
+        let dec = s(&p, "decision");
+        let args = s(&p, "args");
+        for c in expand(&tokens(&s(&p, "command"))) {
+            match dec.as_str() {
+                "allow" if args != "none" => allow.push((c.clone(), format!("run_shell_command({c})"))),
+                "allow" => {}
+                "deny" => deny.push(format!("run_shell_command({c})")),
+                _ => ask.push(c),
+            }
+        }
+    }
+    // Gemini는 접두어 일치라서, ask·deny 명령의 앞부분인 allow는 그 명령까지 풀어 버린다 → 뺀다
+    let mut allowed: Vec<String> = allow
+        .into_iter()
+        .filter(|(c, _)| !ask.iter().chain(deny.iter().map(|d| d)).any(|o| o.trim_start_matches("run_shell_command(").trim_end_matches(')').starts_with(&format!("{c} "))))
+        .map(|(_, v)| v)
+        .collect();
+    allowed.dedup();
+    let hook = |name: &str, script: &str| json!([{"name": name, "type": "command", "command": format!("sh \"${{GEMINI_PROJECT_DIR}}/.harness/hooks/{script}\" --gemini"), "timeout": 10000}]);
+    let v = json!({
+        "context": {"fileName": ["AGENTS.md", "GEMINI.md"]},
+        "tools": {"allowed": allowed, "exclude": deny},
+        "hooks": {
+            "BeforeTool": [
+                {"matcher": "run_shell_command", "hooks": hook("harness-guard-bash", "guard-bash.sh")},
+                {"matcher": "write_file|replace", "hooks": hook("harness-guard-paths", "guard-paths.sh")}
+            ],
+            "SessionStart": [{"hooks": hook("harness-session-start", "session-start.sh")}],
+            "BeforeAgent": [{"hooks": hook("harness-prompt-submit", "prompt-submit.sh")}]
+        }
+    });
+    serde_json::to_string_pretty(&v).unwrap() + "\n"
+}
+
+/// .gemini/agents/<name>.md — frontmatter(name, description, kind, tools) + 본문 = 시스템 프롬프트.
+fn gemini_agent(a: &Rule) -> String {
+    let mut tools: Vec<&str> = Vec::new();
+    for c in a.list("tools") {
+        match c.as_str() {
+            "read" => tools.extend(["read_file", "read_many_files", "list_directory"]),
+            "search" => tools.extend(["grep_search", "glob"]),
+            "shell" => tools.push("run_shell_command"),
+            "web" => tools.extend(["web_fetch", "google_web_search"]),
+            "edit" => tools.extend(["write_file", "replace"]),
+            _ => {}
+        }
+    }
+    let list: String = tools.iter().map(|t| format!("  - {t}\n")).collect();
+    format!(
+        "---\n# 생성됨: {} 에서 harness generate. 직접 고치지 않는다.\nname: {}\ndescription: {}\nkind: local\ntools:\n{list}---\n{}",
+        a.src,
+        a.get("name"),
+        jq(a.get("description")),
+        a.body
+    )
+}
+
+/// .geminiignore — files.deny_read 를 gitignore 문법으로 (Gemini의 파일 도구가 건너뛴다).
+fn gemini_ignore(def: &Def) -> String {
+    let mut o = String::from("# 생성됨: .harness/harness.toml [[files]] deny_read 에서 harness generate. 직접 고치지 않는다.\n");
+    for f in def.arr("files").into_iter().filter(|f| def.on(&s(f, "pack"))) {
+        for p in sl(&f, "deny_read") {
+            o += &format!("{p}\n");
+        }
+    }
+    o
+}
+
 // ---------------------------------------------------------------- assemble
 
 pub fn outputs(def: &Def) -> BTreeMap<String, Vec<u8>> {
@@ -472,17 +553,27 @@ pub fn outputs(def: &Def) -> BTreeMap<String, Vec<u8>> {
             }
         }
     }
+    if def.target("gemini") {
+        o.insert(".gemini/settings.json".into(), gemini_settings(def).into_bytes());
+        o.insert(".geminiignore".into(), gemini_ignore(def).into_bytes());
+        for a in &ags {
+            o.insert(format!(".gemini/agents/{}.md", a.get("name")), gemini_agent(a).into_bytes());
+        }
+    }
+    // Codex와 Gemini CLI가 모두 .agents/skills/ 를 읽는다 (Gemini는 .gemini/skills/ 의 별칭으로 취급)
+    if def.target("codex") || def.target("gemini") {
+        for (n, src) in &skills {
+            for (rel, b) in sync::build(src, ".agents/skills") {
+                o.insert(format!(".agents/skills/{n}/{rel}"), b);
+            }
+        }
+    }
     if def.target("codex") {
         o.insert(".codex/config.toml".into(), codex_config(def).into_bytes());
         o.insert(".codex/hooks.json".into(), codex_hooks().into_bytes());
         o.insert(".codex/rules/harness.rules".into(), codex_rules(def).into_bytes());
         for a in &ags {
             o.insert(format!(".codex/agents/{}.toml", a.get("name")), codex_agent(a).into_bytes());
-        }
-        for (n, src) in &skills {
-            for (rel, b) in sync::build(src, ".agents/skills") {
-                o.insert(format!(".agents/skills/{n}/{rel}"), b);
-            }
         }
     }
     o

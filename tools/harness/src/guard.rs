@@ -309,7 +309,7 @@ pub fn path_block(rel: &str, unlock: bool) -> Option<&'static str> {
     if unlock || any_glob(&[".harness/state/*", ".harness/project/*"], rel) {
         return None;
     }
-    if any_glob(&[".harness/*", "AGENTS.md", "CLAUDE.md", ".claude/*", ".codex/*", ".agents/*"], rel) {
+    if any_glob(&[".harness/*", "AGENTS.md", "CLAUDE.md", ".claude/*", ".codex/*", ".agents/*", ".gemini/*", ".geminiignore"], rel) {
         return Some("하네스 파일은 사용자 승인 후에만 수정합니다. docs/improvements.md에 제안을 기록하고 사용자에게 확인하세요 (승인 시 HARNESS_UNLOCK=1)");
     }
     None

@@ -300,8 +300,11 @@ fn walk(dir: &Path, out: &mut Vec<String>) {
 /// 하네스 파일 목록 (템플릿 소유). 프로젝트 소유·상태·생성된 skill·개인 설정·바이너리는 제외.
 pub fn harness_files() -> Vec<String> {
     let mut v: Vec<String> = ["AGENTS.md", "CLAUDE.md"].iter().filter(|f| Path::new(f).is_file()).map(|s| s.to_string()).collect();
+    if Path::new(".geminiignore").is_file() {
+        v.push(".geminiignore".into());
+    }
     let mut found = Vec::new();
-    for d in [".claude", ".codex", ".harness"] {
+    for d in [".claude", ".codex", ".gemini", ".harness"] {
         walk(Path::new(d), &mut found);
     }
     found.retain(|f| {

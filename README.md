@@ -1,13 +1,13 @@
 # AI Development Harness Template
 
-1인 개발자가 Claude Code / Codex CLI로 **요구사항 → 설계 → 구현 → 검증 → 리뷰 → 디버깅**을 일관되게 하도록 돕는 가벼운 템플릿. 작업 규모와 위험도에 맞는 만큼만 개입한다. 원본은 마크다운과 `harness.toml` 하나이고, 검사·hook·생성은 단일 바이너리 `harness`(Rust, `tools/harness/`)가 맡는다. 별도 서버나 런타임 프로세스는 없다.
+1인 개발자가 Claude Code / Codex CLI / Gemini CLI로 **요구사항 → 설계 → 구현 → 검증 → 리뷰 → 디버깅**을 일관되게 하도록 돕는 가벼운 템플릿. 작업 규모와 위험도에 맞는 만큼만 개입한다. 원본은 마크다운과 `harness.toml` 하나이고, 검사·hook·생성은 단일 바이너리 `harness`(Rust, `tools/harness/`)가 맡는다. 별도 서버나 런타임 프로세스는 없다.
 
 0.3.0부터 분야 중립 **핵심 팩(core)**과 **개발 팩(dev)**이 나뉘어 있다. 비개발 작업(글쓰기, 사무, 연구 등)에는 core만 켜서 쓴다 — 이 템플릿은 비개발자용 하네스 빌더 앱의 기반이기도 하다.
 
 ## 시작하기 (≈ 10분)
 
 1. `harness` 바이너리를 준비한다: Release에서 OS에 맞는 파일을 받거나, `cd tools/harness && cargo build --release`.
-2. 프로젝트 폴더에 설치: `harness install <폴더> --packs core,dev --targets claude,codex` (개발이 아니면 `--packs core`). 템플릿 파일·바이너리(`.harness/bin/`)·`.gitignore` 항목을 넣고, 진입 문서와 CLI별 설정을 생성한다. 기존 `CLAUDE.md` 등은 `.harness/project/imported/`에 보관된다.
+2. 프로젝트 폴더에 설치: `harness install <폴더> --packs core,dev --targets claude,codex` (Gemini CLI도 쓰면 `--targets claude,codex,gemini`) (개발이 아니면 `--packs core`). 템플릿 파일·바이너리(`.harness/bin/`)·`.gitignore` 항목을 넣고, 진입 문서와 CLI별 설정을 생성한다. 기존 `CLAUDE.md` 등은 `.harness/project/imported/`에 보관된다.
 3. 폴더 신뢰 등록: `harness trust <폴더>` — Claude Code(`~/.claude.json`)와 Codex(`~/.codex/config.toml`)에 이 폴더를 신뢰한 프로젝트로 넣는다. 신뢰하지 않은 폴더에서는 Claude가 `.claude/settings.json`의 allow를 무시하고 Codex는 `.codex/`를 읽지 않는다. 사용자 전역 설정을 바꾸므로 사용자가(또는 동의를 받은 앱이) 직접 실행한다. Codex hook은 Codex 안에서 `/hooks`로 한 번 검토·승인해야 실행된다.
 4. `.harness/selftest`로 이 환경에서 동작하는지 확인한다.
 5. CLI에서 `harness-start` skill — 무슨 일을 하는지, 결과물, 지킬 것, 완료 확인 방법을 묻고 `.harness/project/project.md`와 프로젝트 규칙(`.harness/project/rules/`) 초안을 만든다. 확정 후 `harness generate`.
@@ -123,6 +123,26 @@ A = CLI 기본 기능으로 강제, B = hook/script로 강제, C = 자연어 지
 | 작업 폴더 밖 파일 수정 (0.3.0) | **B** guard-paths 차단 (시스템 임시 폴더 제외, `[safety] workspace_only`) | **B** 같은 hook |
 | 생성물과 원본의 일치, 진입 문서 분량 | **B** `generate --check` (integrity-check·`verify full`이 부름) + selftest | 동일 |
 
+### Gemini CLI (`targets`에 `gemini`를 넣었을 때, 0.3.x 추가)
+
+기본값은 `claude, codex`다. `harness.toml`의 `targets`에 `"gemini"`를 넣고 `harness generate`하면 `.gemini/settings.json`, `.gemini/agents/*.md`, `.geminiignore`가 생기고 skill은 `.agents/skills/`(Codex와 공유)를 Gemini가 읽는다. 위 표의 Claude·Codex 칸은 바뀌지 않는다.
+
+| 대상 | Gemini CLI |
+|---|---|
+| 진입 문서 | **A** `context.fileName = ["AGENTS.md", "GEMINI.md"]` — 별도 `GEMINI.md`를 만들지 않는다. Claude 전용 절(`CLAUDE.md`)은 Gemini에 가지 않는다 |
+| 읽기 전용 Role | **A 일부** `.gemini/agents/*.md`의 `tools` 목록에서 쓰기 도구(`write_file`, `replace`) 제외. 셸(`run_shell_command`)은 reviewer·debugger 등에도 열려 있어 셸로 쓰는 것은 막지 못한다 (Claude 표와 같은 한계) |
+| Model Tier | 없음 — `model`을 지정하지 않아 메인 세션 모델을 상속 (Gemini 모델 ID는 사용자 계정마다 달라 매핑하지 않는다) |
+| Skill 로딩 | **A** `.agents/skills/`(작업 폴더 별칭)를 Gemini가 읽고 `activate_skill`로 불러온다 (설치한 0.73에서 `gemini skills list`로 확인) |
+| 위험 git 명령 | **A** `tools.exclude`의 `run_shell_command(<접두어>)`(deny 규칙) + **B** 같은 guard-bash hook. `tools.exclude`는 Gemini가 deprecated로 표시(실행 때마다 경고, 1.0에서 제거 예정)하고, 대안인 프로젝트 정책(`.gemini/policies`)은 문서상 비활성이라 쓰지 못한다 |
+| ask 규칙 | 만들지 않는다 — Gemini는 `allowed`에 없는 셸 명령을 기본으로 확인한다. `allowed`에는 `args = "none"`이 아닌 allow 규칙만 넣고, 같은 접두어의 ask·deny 명령이 있으면 뺀다 (접두어 일치라 함께 풀리기 때문) |
+| 비밀 파일 | **A?** `.geminiignore`에 `deny_read` 패턴 (파일 도구가 건너뛴다는 문서 설명만 확인, 실제 차단은 미검증) + **B** hook(셸 `cat` 등) |
+| 파일 수정 가드·보관·작업 폴더 밖 차단 | **B** `BeforeTool` hook (`write_file|replace` → guard-paths, `run_shell_command` → guard-bash). 입력 필드(`tool_name`, `tool_input.file_path`/`command`, `cwd`)가 Claude와 같아 변환 없이 받고, 차단은 exit 2 + stderr (문서와 같음). 실제 도구 호출에서의 차단은 로그인이 필요해 미검증 |
+| SessionStart·checkpoint | **B** `SessionStart`·`BeforeAgent`(= prompt-submit). 종료 코드 0의 평문 stdout은 사용자에게만 보이므로 `--gemini`일 때 `hookSpecificOutput.additionalContext` JSON으로 감싼다. 실제 Gemini 0.73에서 SessionStart 주입 확인 (`<hook_context>`로 첫 프롬프트에 붙음) |
+| context 사용량 규칙 (`context=heavy/full`) | 없음 — Gemini 기록 형식을 읽지 않는다 (C) |
+| 보관·checkpoint | Codex와 달리 도구 hook이 불리는지는 미검증이라 `checkpoint`(세션 시작·프롬프트마다)에 기대는 부분이 크다 |
+
+Gemini의 폴더 신뢰는 0.73 기준 기본이 켜져 있어, 신뢰하지 않은 폴더에서는 프로젝트 `.gemini/` 설정·hook·agent를 읽지 않는다. `harness trust <폴더> --gemini`가 `~/.gemini/trustedFolders.json`에 `TRUST_FOLDER`로 등록한다 (기본 `harness trust`에는 넣지 않는다). Gemini는 project hook이 있으면 첫 실행에 경고 문구를 출력한다. 로그인(OAuth·API 키)이 필요한 실제 모델 세션에서의 동작은 **미검증**이다.
+
 C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감지**를 기본으로 하고, 되돌릴 수 없는 행동과 비밀 노출만 막는다. Bash 규칙과 가드의 정규식은 **보안 경계가 아니다** — 공식 문서도 같은 프로그램을 다른 형태로 호출하면 규칙에 걸리지 않는다고 명시한다. 실수 방지용으로 본다.
 
 ## 공식 문서 확인 결과 (2026-10-03)
@@ -143,9 +163,25 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | Codex: subagent | `.codex/agents/*.toml`: `name`, `description`, `developer_instructions` 필수, `model_reasoning_effort`, `sandbox_mode` 선택 | https://learn.chatgpt.com/docs/agent-configuration/subagents |
 | Codex: 설정 | `.codex/config.toml`(trusted 프로젝트만), `sandbox_mode`, `approval_policy` | https://learn.chatgpt.com/docs/config-file/config-reference |
 
+**Gemini CLI 확인 (2026-12-10, `@google/gemini-cli` 0.73.0 — 설치해 `--help`·`skills list`·가짜 키 `-p` 실행과 번들 소스로 교차 확인)**
+
+| 항목 | 확인 내용 | 출처 |
+|---|---|---|
+| 지침 파일 | `settings.json`의 `context.fileName`(문자열 또는 배열)으로 파일 이름 변경. 기본은 `GEMINI.md`, `@file.md` import 지원 | https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md |
+| hook | `settings.json`의 `hooks.<이벤트>[{matcher, hooks:[{type:"command", command, name, timeout(ms)}]}]`. 이벤트 `BeforeTool`·`AfterTool`·`BeforeAgent`·`AfterAgent`·`SessionStart` 등. stdin JSON `session_id`·`transcript_path`·`cwd`·`hook_event_name`·`timestamp` + 이벤트별(`tool_name`, `tool_input`, `prompt`, `source`). exit 0 = 성공(stdout은 JSON이어야 함), **exit 2 = 차단(stderr가 사유)**, 그 밖 = 경고. `SessionStart`·`BeforeAgent`는 `hookSpecificOutput.additionalContext`로 context 주입 | https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md |
+| 도구 이름 | `run_shell_command`(`command`), `write_file`·`replace`(`file_path`), `read_file`, `read_many_files`, `list_directory`, `grep_search`, `glob`, `web_fetch`, `google_web_search` (번들 소스 상수) | 설치한 패키지 |
+| 권한 | `tools.allowed`(확인 생략)·`tools.exclude`(차단)에 `run_shell_command(접두어)`. 둘 다 deprecated 경고. `tools.confirmationRequired`는 도구 이름 단위(명령 접두어 불가). 프로젝트 `.gemini/policies`는 비활성 | https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md · docs/reference/policy-engine.md |
+| skill | `.gemini/skills/` 또는 별칭 `.agents/skills/`(작업 폴더·사용자). `activate_skill`로 불러옴 | https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md |
+| subagent | `.gemini/agents/*.md`, frontmatter `name`·`description`·`kind: local`·`tools` 목록(생략하면 부모 도구 전부)·`model` 등, 본문이 시스템 프롬프트. `experimental.enableAgents` 기본 true | https://github.com/google-gemini/gemini-cli/blob/main/docs/core/subagents.md |
+| 신뢰 | `security.folderTrust.enabled` 기본 true. 신뢰하지 않은 폴더는 프로젝트 settings·hook·agent 무시. `~/.gemini/trustedFolders.json`(`{"<경로>": "TRUST_FOLDER"}`), `GEMINI_CLI_TRUSTED_FOLDERS_PATH`로 위치 변경, `--skip-trust`·`GEMINI_CLI_TRUST_WORKSPACE=true`로 세션 우회 | https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md |
+| `.geminiignore` | gitignore 문법, `!` 예외 | https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-ignore.md |
+| 비대화형 | `gemini -p "<프롬프트>" --output-format stream-json`은 줄 단위 JSON: `init`(session_id, model) · `message`(role, content) · `tool_use` · `tool_result` · `error` · `result`(통계). 종료 코드 0 성공, 1 일반 오류, 42 입력 오류, 53 턴 초과 | https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/headless.md |
+
+실제 실행 확인 (가짜 API 키라 모델 호출은 400으로 실패): 신뢰 등록 후 project hook 4개 감지 경고, `SessionStart` hook의 JSON이 `<hook_context>…</hook_context>`로 첫 사용자 메시지에 붙고 `stream-json`의 `message`(role user)로 나온다. `BeforeTool` hook은 모델 호출이 필요해 실행 확인을 못 했다.
+
 ### 시험 결과 (2026-10-03, Claude Code 2.1.284)
 
-**1. 스크립트 자체 시험** — `.harness/selftest` 221건 통과 (2026-10-16, 0.2.0. Python 3.11 미만이면 TOML 파싱 6건을 건너뛰어 215건). 하네스를 고치거나 템플릿을 업데이트한 뒤 다시 돌린다 (임시 복사본에서 실행, 공백이 든 경로 포함). **0.3.0: 278건 통과** (2026-12-10, Linux, 바이너리 이식·generate·팩·안전망·install/upgrade 시험 포함).
+**1. 스크립트 자체 시험** — `.harness/selftest` 221건 통과 (2026-10-16, 0.2.0. Python 3.11 미만이면 TOML 파싱 6건을 건너뛰어 215건). 하네스를 고치거나 템플릿을 업데이트한 뒤 다시 돌린다 (임시 복사본에서 실행, 공백이 든 경로 포함). **0.3.0: 278건 통과** (2026-12-10, Linux, 바이너리 이식·generate·팩·안전망·install/upgrade 시험 포함). **Gemini 대상 추가 뒤 355건 통과** (생성물·`generate --check`·settings 구조·Claude/Codex 불변·Gemini 입력 형식 hook·SessionStart JSON·가짜 HOME `trust --gemini` 포함).
 
 | 대상 | 확인하는 것 |
 |---|---|
@@ -252,6 +288,7 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 
 - **0.3.0**: 규칙 분리·번호 변경(11 → 13개) 뒤의 실제 세션 시험은 아직 하지 않았다 (selftest만). 생성된 문장은 0.2.0과 거의 같지만, 같은 통과율이라는 근거는 없다
 - 0.3.0의 Windows: CI에 selftest(Git Bash)와 빌드를 넣었지만 실제 실행은 확인하지 않았다. Codex의 `paths` 규칙은 진입 문서의 목록(C)일 뿐이다. 셸의 `rm`으로 지운 파일은 자동 보관되지 않는다 (파일 도구·apply_patch만)
+- Gemini CLI 세션 전체: 로그인이 필요해 모델 호출을 쓰는 동작(BeforeTool 차단, subagent 호출, `.geminiignore`의 실제 읽기 차단, `activate_skill`)은 미검증. `.gemini/agents/`·`tools.exclude`는 문서와 설정 로딩까지만 확인
 - Codex CLI 세션 전체 (`.codex/`, `.agents/`는 문서 기준으로만 작성. `harness.rules`만 `codex execpolicy check`로 확인)
 - 0.2.0 행동 규칙 중 테스트 seam 합의와 ADR 기준은 세션 시험을 하지 않았다. 나머지는 3-1 참고 (각 1~2회 실행). 아직 세션으로 확인하지 않은 것: FULL에서 확인을 기다리는 규칙(1차에서는 확인 없이 진행했고, 규칙 1로 옮긴 뒤 미시험), 대화형 세션에서의 티켓 제안
 - Windows

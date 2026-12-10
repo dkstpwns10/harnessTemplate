@@ -23,10 +23,10 @@ const USAGE: &str = "usage: harness <command> [args]
   generate [--check]                   원본(.harness/harness.toml 등) → CLI별 파일 전체
   sync [--check|--remove <name>]       skill 원본 → CLI별 위치 (generate의 skill 부분)
   restore [--list|<번호>|<파일>]          AI가 고치기 전 원본으로 되돌리기
-  install [<폴더>] [--packs core,dev] [--targets claude,codex]   바이너리에 든 템플릿 설치
+  install [<폴더>] [--packs core,dev] [--targets claude,codex,gemini]   바이너리에 든 템플릿 설치
   upgrade [<폴더>] [--adopt]           사용자 수정을 지키며 새 버전으로 (충돌은 .harness/state/upgrade/)
   upgrade [<폴더>] --resolve <경로>    충돌을 합친 뒤 기준을 새 버전으로
-  trust [<폴더>] [--claude] [--codex]   사용자가 승인한 폴더를 CLI의 신뢰 목록에 등록
+  trust [<폴더>] [--claude] [--codex] [--gemini]   사용자가 승인한 폴더를 CLI의 신뢰 목록에 등록
   checkpoint [-q]                      작업 폴더에서 바뀐 파일만 보관 (CLI·도구와 무관)
   turn-diff --since <초> [--json]      그 시점 이후 바뀐 파일
   undo-turn --since <초>               그 시점 이후 바뀐 파일을 모두 그때 상태로
@@ -37,6 +37,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("");
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let gemini = rest.iter().any(|a| a == "--gemini");
     let code = match cmd {
         "verify" => in_root(|| verify::run(&rest)),
         "integrity" => in_root(checks::integrity),
@@ -54,6 +55,8 @@ fn main() {
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),
+            "session-start" if gemini => gemini_context("SessionStart", "session-start"),
+            "prompt-submit" if gemini => gemini_context("BeforeAgent", "prompt-submit"),
             "session-start" => session::start(),
             "prompt-submit" => session::prompt_submit(),
             _ => usage(),
@@ -70,6 +73,30 @@ fn main() {
 fn usage() -> i32 {
     eprintln!("{USAGE}");
     2
+}
+
+/// Gemini CLI hook: 종료 코드 0일 때 stdout 글자는 사용자에게 보일 뿐 모델에게 가지 않는다.
+/// 모델 context에 넣으려면 JSON hookSpecificOutput.additionalContext 로 내야 한다.
+/// 같은 바이너리를 --gemini 없이 자식으로 돌려 stdout을 모은 뒤 JSON으로 감싼다 (입력 stdin은 그대로 넘긴다).
+fn gemini_context(event: &str, sub: &str) -> i32 {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    let mut input = Vec::new();
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        let _ = std::io::stdin().read_to_end(&mut input);
+    }
+    let Ok(me) = std::env::current_exe() else { return 0 };
+    let Ok(mut child) = Command::new(me).args(["hook", sub]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() else { return 0 };
+    if let Some(mut si) = child.stdin.take() {
+        let _ = si.write_all(&input);
+    }
+    let Ok(out) = child.wait_with_output() else { return 0 };
+    let text = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
+    if !text.is_empty() {
+        let v = serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}});
+        println!("{v}");
+    }
+    0
 }
 
 /// 프로젝트 루트로 이동한 뒤 실행한다.
