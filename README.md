@@ -125,6 +125,8 @@ A = CLI 기본 기능으로 강제, B = hook/script로 강제, C = 자연어 지
 
 ### Gemini CLI (`targets`에 `gemini`를 넣었을 때, 0.3.x 추가)
 
+> **주의 (2026-12-11 확인)**: Gemini CLI는 2026-06-18부터 개인 계정(무료·Google AI Pro·Ultra) 요청을 받지 않는다 — 유료 Gemini API 키·기업 계정만 쓸 수 있고, 개인 사용자는 Antigravity CLI(`agy`)로 바뀌었다 ([공지](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)). `gemini` 대상은 그 사용자용으로 남겨 둔다. Antigravity 대상은 아직 없다.
+
 기본값은 `claude, codex`다. `harness.toml`의 `targets`에 `"gemini"`를 넣고 `harness generate`하면 `.gemini/settings.json`, `.gemini/agents/*.md`, `.geminiignore`가 생기고 skill은 `.agents/skills/`(Codex와 공유)를 Gemini가 읽는다. 위 표의 Claude·Codex 칸은 바뀌지 않는다.
 
 | 대상 | Gemini CLI |
