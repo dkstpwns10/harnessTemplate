@@ -190,7 +190,29 @@ pub fn install(args: &[String]) -> i32 {
     rc
 }
 
+/// harness upgrade --resolve <경로>: 충돌을 사람이 합친 뒤 부른다 — 기준을 새 템플릿으로 바꾸고 충돌 사본을 지운다.
+fn resolve(dir: &Path, rel: &str) -> i32 {
+    let Some((_, _, b)) = FILES.iter().find(|(r, seed, _)| *r == rel && !*seed) else {
+        eprintln!("HARNESS UPGRADE: 템플릿 파일이 아닙니다: {rel}");
+        return 1;
+    };
+    let mut lock = read_lock(dir);
+    lock.insert(rel.to_string(), cksum(b).to_string());
+    let _ = write_lock(dir, &lock);
+    let _ = fs::remove_file(dir.join(".harness/state/upgrade").join(rel));
+    println!("HARNESS UPGRADE: {rel} 충돌을 해결한 것으로 기록했습니다 (지금 파일은 사용자 수정으로 유지됩니다)");
+    0
+}
+
 pub fn upgrade(args: &[String]) -> i32 {
+    if let Some(i) = args.iter().position(|a| a == "--resolve") {
+        let Some(rel) = args.get(i + 1) else {
+            eprintln!("usage: harness upgrade [<폴더>] --resolve <경로>");
+            return 2;
+        };
+        let dir = args.iter().take(i).find(|a| !a.starts_with("--")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        return resolve(&dir, rel);
+    }
     let o = opts(args);
     let adopt = args.iter().any(|a| a == "--adopt");
     let dir = &o.dir;
@@ -269,7 +291,7 @@ pub fn upgrade(args: &[String]) -> i32 {
         conflicts.len()
     );
     for c in &conflicts {
-        println!("HARNESS UPGRADE: 충돌 — {c}: 지금 파일을 그대로 두고 새 버전을 .harness/state/upgrade/{c} 에 남겼습니다. 비교해서 합치세요");
+        println!("HARNESS UPGRADE: 충돌 — {c}: 지금 파일을 그대로 두고 새 버전을 .harness/state/upgrade/{c} 에 남겼습니다. 비교해서 합친 뒤 harness upgrade --resolve {c}");
     }
     rc
 }

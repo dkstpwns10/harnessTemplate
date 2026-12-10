@@ -25,6 +25,7 @@ const USAGE: &str = "usage: harness <command> [args]
   restore [--list|<번호>|<파일>]          AI가 고치기 전 원본으로 되돌리기
   install [<폴더>] [--packs core,dev] [--targets claude,codex]   바이너리에 든 템플릿 설치
   upgrade [<폴더>] [--adopt]           사용자 수정을 지키며 새 버전으로 (충돌은 .harness/state/upgrade/)
+  upgrade [<폴더>] --resolve <경로>    충돌을 합친 뒤 기준을 새 버전으로
   trust [<폴더>] [--claude] [--codex]   사용자가 승인한 폴더를 CLI의 신뢰 목록에 등록
   checkpoint [-q]                      작업 폴더에서 바뀐 파일만 보관 (CLI·도구와 무관)
   turn-diff --since <초> [--json]      그 시점 이후 바뀐 파일
