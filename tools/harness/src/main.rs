@@ -5,6 +5,7 @@
 mod checks;
 mod gen;
 mod guard;
+mod safety;
 mod session;
 mod sync;
 mod util;
@@ -19,6 +20,7 @@ const USAGE: &str = "usage: harness <command> [args]
   manifest [-q|--update]               하네스 파일 지문
   generate [--check]                   원본(.harness/harness.toml 등) → CLI별 파일 전체
   sync [--check|--remove <name>]       skill 원본 → CLI별 위치 (generate의 skill 부분)
+  restore [--list|<번호>|<파일>]          AI가 고치기 전 원본으로 되돌리기
   hook <guard-bash|guard-paths|session-start>
   version";
 
@@ -33,6 +35,7 @@ fn main() {
         "manifest" => in_root(|| checks::manifest(&rest)),
         "sync" => in_root(|| sync::run(&rest)),
         "generate" => in_root(|| gen::run(&rest)),
+        "restore" => in_root(|| safety::restore(&rest)),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),

@@ -147,6 +147,32 @@ pe 0 '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** U
 pe 2 '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: src/A.kt\n@@\n*** Update File: AGENTS.md\n@@\n*** End Patch"}}'
 pe 2 '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: .env\n+X=1\n*** End Patch"}}'
 
+# ---------- 안전망 (0.3.0): 작업 폴더 밖 차단, 수정 전 원본 보관, 되돌리기 ----------
+pe 2 '{"tool_name":"Write","tool_input":{"file_path":"/etc/hosts"}}'
+pe 2 '{"tool_name":"Write","tool_input":{"file_path":"/p/../outside.txt"}}'
+pe 0 '{"tool_name":"Write","tool_input":{"file_path":"/tmp/harness-selftest-scratch.txt"}}'
+pe 2 '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: ../escape.txt\n+x\n*** End Patch"}}'
+bk() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s/%s"}}' "$W" "$1" | CLAUDE_PROJECT_DIR="$W" sh .harness/hooks/guard-paths.sh >/dev/null 2>&1; }
+mkdir -p notes; echo v1 > notes/a.txt
+bk notes/a.txt; echo v2 > notes/a.txt
+bk notes/a.txt; bk notes/a.txt; echo v3 > notes/a.txt
+bk notes/new.txt; echo n > notes/new.txt
+[ "$(grep -c '	notes/a.txt	' .harness/state/backup/index.tsv 2>/dev/null)" = 2 ] && ok || bad "backup: 같은 내용은 한 번만 보관"
+expect_rc 0 "restore --list" sh .harness/restore --list
+expect_out "notes/a.txt" "restore --list: 보관된 파일"
+expect_out "없던 파일" "restore --list: 새로 만든 파일 표시"
+expect_rc 0 "restore <파일>: 가장 최근 보관본" sh .harness/restore notes/a.txt
+[ "$(cat notes/a.txt)" = v2 ] && ok || bad "restore <파일>: v2로 되돌림 ($(cat notes/a.txt))"
+expect_rc 0 "restore <번호>" sh .harness/restore 1
+[ "$(cat notes/a.txt)" = v1 ] && ok || bad "restore <번호>: v1로 되돌림"
+grep -q '	notes/a.txt	[^-]' .harness/state/backup/index.tsv && [ "$(grep -c '	notes/a.txt	' .harness/state/backup/index.tsv)" -ge 4 ] && ok || bad "restore: 되돌리기 전 상태도 보관"
+expect_rc 0 "restore: 새로 만든 파일" sh .harness/restore notes/new.txt
+[ ! -e notes/new.txt ] && ok || bad "restore: 없던 파일은 지움"
+expect_rc 1 "restore: 없는 대상" sh .harness/restore nosuch.txt
+printf '{"tool_name":"Edit","tool_input":{"file_path":"%s/.harness/state/x.md"}}' "$W" | CLAUDE_PROJECT_DIR="$W" sh .harness/hooks/guard-paths.sh >/dev/null 2>&1
+grep -q '.harness/state/x.md' .harness/state/backup/index.tsv && bad "backup: .harness/state는 보관하지 않음" || ok
+rm -rf notes .harness/state/backup
+
 # ---------- sync ----------
 expect_rc 0 "sync --check: 처음엔 일치" sh .harness/sync --check
 mkdir -p .harness/project/skills/myproj

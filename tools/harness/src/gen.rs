@@ -536,7 +536,13 @@ pub fn run(args: &[String]) -> i32 {
         }
         let list: String = out.keys().map(|k| format!("{k}\n")).collect();
         let _ = fs::write(LIST, format!("# harness generate 가 만든 파일 목록. 직접 고치지 않는다.\n{list}"));
-        println!("HARNESS GEN: done → {} file(s){}", out.len(), if stale.is_empty() { String::new() } else { format!(", removed {}", stale.len()) });
+        println!(
+            "HARNESS GEN: done → {} file(s){}, always-loaded {} / {} lines",
+            out.len(),
+            if stale.is_empty() { String::new() } else { format!(", removed {}", stale.len()) },
+            always_lines(&out),
+            def.budget
+        );
     }
     let n = always_lines(&out);
     if def.budget > 0 && n > def.budget {

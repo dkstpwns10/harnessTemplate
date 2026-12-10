@@ -11,7 +11,9 @@
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
-      "Bash(git show *)"
+      "Bash(git show *)",
+      "Bash(.harness/restore)",
+      "Bash(.harness/restore *)"
     ],
     "ask": [
       "Bash(git commit *)",

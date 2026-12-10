@@ -1,12 +1,12 @@
 # 하네스 파일 지문. .harness/manifest --update 가 만든다. 직접 고치지 않는다.
-3025254395	AGENTS.md
+2201111249	AGENTS.md
 1110715263	CLAUDE.md
 1497450777	.claude/agents/architect.md
 4032958148	.claude/agents/debugger.md
 804546759	.claude/agents/prd-reviewer.md
 1545323764	.claude/agents/researcher.md
 3026036509	.claude/agents/reviewer.md
-1532140105	.claude/settings.json
+2977452523	.claude/settings.json
 3208502013	.codex/agents/architect.toml
 1389049768	.codex/agents/debugger.toml
 4241851495	.codex/agents/prd-reviewer.toml
@@ -22,7 +22,7 @@
 3755760642	.harness/agents/researcher.md
 364861807	.harness/agents/reviewer.md
 3937465474	.harness/generated.list
-4246243626	.harness/harness.toml
+1312700979	.harness/harness.toml
 2866003540	.harness/hooks/guard-bash.sh
 56176829	.harness/hooks/guard-paths.sh
 743505130	.harness/hooks/session-start.sh
@@ -40,6 +40,7 @@
 3286761034	.harness/out-of-scope/stop-hook-verification.md
 1350898651	.harness/out-of-scope/team-and-permission-systems.md
 1906330914	.harness/out-of-scope/tech-skill-catalog.md
+695520477	.harness/restore
 2083407136	.harness/roles.md
 3484140489	.harness/rules/core/c10-claude.md
 908018637	.harness/rules/core/i00-intro.md
@@ -51,6 +52,7 @@
 622505507	.harness/rules/core/r40-done.md
 1969639893	.harness/rules/core/r60-scope.md
 2444178515	.harness/rules/core/r70-protect.md
+89755962	.harness/rules/core/r75-undo.md
 2309199872	.harness/rules/core/r80-secrets.md
 1551826425	.harness/rules/core/r90-harness-files.md
 4065012458	.harness/rules/core/r95-improve.md
@@ -67,7 +69,7 @@
 3390034787	.harness/rules/dev/r61-reuse.md
 3272326583	.harness/rules/dev/s10-forbidden.md
 124400276	.harness/rules/dev/s41-state.md
-1542044861	.harness/selftest
+4046689851	.harness/selftest
 3815614609	.harness/skills/bugfix/SKILL.md
 4087484870	.harness/skills/coding/SKILL.md
 3082954225	.harness/skills/feature/SKILL.md

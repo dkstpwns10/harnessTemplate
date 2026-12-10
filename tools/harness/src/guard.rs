@@ -89,14 +89,33 @@ pub fn paths() -> i32 {
     }
     let root = hook_root();
     let unlock = env_nonempty("HARNESS_UNLOCK").is_some();
-    for t in targets {
-        let rel = rel_path(&root, &t);
+    let (workspace_only, keep_backup) = safety_flags(&root);
+    let mut rels = Vec::new();
+    for t in &targets {
+        let rel = rel_path(&root, t);
         if let Some(why) = path_block(&rel, unlock) {
             eprintln!("BLOCKED by harness guard: {why} ({rel})");
             return 2;
         }
+        if workspace_only && !crate::safety::inside_workspace(&root, t) {
+            eprintln!("BLOCKED by harness guard: 작업 폴더 밖의 파일은 수정하지 않습니다. 필요하면 사용자에게 경로와 이유를 말하고 직접 하도록 요청하세요 ({t})");
+            return 2;
+        }
+        rels.push(rel);
+    }
+    if keep_backup {
+        for rel in rels {
+            crate::safety::backup(std::path::Path::new(&root), &rel);
+        }
     }
     0
+}
+
+/// .harness/harness.toml [safety] — workspace_only(기본 true), backup(기본 true).
+fn safety_flags(root: &str) -> (bool, bool) {
+    let t = read_lossy(format!("{root}/.harness/harness.toml")).and_then(|s| s.parse::<toml::Table>().ok());
+    let get = |k: &str| t.as_ref().and_then(|t| t.get("safety")).and_then(|s| s.get(k)).and_then(|v| v.as_bool()).unwrap_or(true);
+    (get("workspace_only"), get("backup"))
 }
 
 /// 차단 사유. None이면 허용.
