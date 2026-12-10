@@ -25,6 +25,7 @@ pub fn start() -> i32 {
     if source == "compact" {
         if let Some(cur) = &cur {
             compact(cur);
+            when_rules(&source);
             return 0;
         }
     }
@@ -47,7 +48,20 @@ pub fn start() -> i32 {
     }
     crate::checks::memory(&["-q".into()]);
     crate::checks::manifest(&["-q".into()]);
+    when_rules(&source);
     0
+}
+
+/// load: when 규칙 중 지금 조건에 맞는 것을 context에 넣는다 (B 수준: 모델이 찾아 읽기를 기대하지 않는다).
+fn when_rules(source: &str) {
+    let Some(Ok(def)) = crate::gen::load() else { return };
+    for r in crate::gen::rules(&def).iter().filter(|r| r.get("load") == "when") {
+        let cond = r.get("when");
+        if crate::gen::when_holds(cond, source) {
+            println!("HARNESS: 지금 적용되는 조건 규칙 ({cond}, 원본 {}):", r.src);
+            println!("{}", r.body);
+        }
+    }
 }
 
 fn next_line(cur: &str) -> Option<String> {

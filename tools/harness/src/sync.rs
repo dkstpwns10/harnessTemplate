@@ -118,7 +118,7 @@ pub fn run(args: &[String]) -> i32 {
     }
     let check = arg == "--check";
     let mut drift = false;
-    for (name, src) in sources() {
+    for (name, src) in sources().into_iter().filter(|(n, _)| crate::gen::skill_enabled(n)) {
         for t in TARGETS {
             let built = build(&src, t);
             let dest = Path::new(t).join(&name);

@@ -1,4 +1,5 @@
 ---
+# 생성됨: .harness/agents/researcher.md 에서 harness generate. 직접 고치지 않는다.
 name: researcher
 description: 저장소/문서/의존성 조사와 영향 범위 분석 (읽기 전용). 넓은 탐색으로 메인 context가 커질 때, 기존 abstraction·호출 관계·영향 파일을 알아내야 할 때 사용.
 tools: Read, Grep, Glob, WebFetch, WebSearch

@@ -1,4 +1,5 @@
 ---
+# 생성됨: .harness/agents/architect.md 에서 harness generate. 직접 고치지 않는다.
 name: architect
 description: 구조 설계, 기술 선택, trade-off, 영향 분석 (구현하지 않음). FULL 등급 기능이나 구조 변경이 필요한 STANDARD 작업의 설계 단계에서 사용.
 tools: Read, Grep, Glob

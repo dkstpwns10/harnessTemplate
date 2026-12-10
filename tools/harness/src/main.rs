@@ -3,6 +3,7 @@
 //! 출력 문구와 종료 코드는 0.2.0 셸 버전과 같게 유지한다 (selftest가 그대로 확인한다).
 
 mod checks;
+mod gen;
 mod guard;
 mod session;
 mod sync;
@@ -16,7 +17,8 @@ const USAGE: &str = "usage: harness <command> [args]
   integrity                            검증 무결성·비밀·범위 경고
   memory [-q|--stamp]                  기억 신선도 검사
   manifest [-q|--update]               하네스 파일 지문
-  sync [--check|--remove <name>]       skill 원본 → CLI별 위치
+  generate [--check]                   원본(.harness/harness.toml 등) → CLI별 파일 전체
+  sync [--check|--remove <name>]       skill 원본 → CLI별 위치 (generate의 skill 부분)
   hook <guard-bash|guard-paths|session-start>
   version";
 
@@ -30,6 +32,7 @@ fn main() {
         "memory" => in_root(|| checks::memory(&rest)),
         "manifest" => in_root(|| checks::manifest(&rest)),
         "sync" => in_root(|| sync::run(&rest)),
+        "generate" => in_root(|| gen::run(&rest)),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),

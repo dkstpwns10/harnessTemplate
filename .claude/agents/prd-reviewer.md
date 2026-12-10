@@ -1,4 +1,5 @@
 ---
+# 생성됨: .harness/agents/prd-reviewer.md 에서 harness generate. 직접 고치지 않는다.
 name: prd-reviewer
 description: PRD 초안의 Missing/Ambiguous/Conflicting/Risky를 독립적으로 재검토하고 개선 제안을 작성 (읽기 전용). Requirements 워크플로의 Deep Dive 단계에서 사용.
 tools: Read, Grep, Glob

@@ -180,6 +180,54 @@ for d in .harness/skills/*/; do
   head -n 1 "$d/SKILL.md" | grep -q '^---$' && grep -q '^name: ' "$d/SKILL.md" && grep -q '^description: ' "$d/SKILL.md" && ok || bad "skill frontmatter: $d"
 done
 
+# ---------- generate (0.3.0: 원본 하나에서 CLI별 파일 전체) ----------
+H=.harness/bin/harness
+if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
+  expect_rc 0 "generate --check: 저장소의 생성물이 원본과 일치" "$H" generate --check
+  cp .harness/harness.toml "$TMP/def.bak"; cp AGENTS.md "$TMP/agents.gen.bak"
+  # 개발 팩을 끄면 개발 규칙·skill·agent·권한이 빠지고 핵심은 남는다
+  sed 's/^packs = .*/packs = ["core"]/' "$TMP/def.bak" > .harness/harness.toml
+  expect_rc 0 "generate: core만" "$H" generate
+  grep -q "Triage 먼저" AGENTS.md && grep -q "완료는 근거로 판정" AGENTS.md && ok || bad "generate core: 핵심 규칙 유지"
+  grep -q "Final PRD" AGENTS.md && bad "generate core: 개발 규칙(PRD)은 빠짐" || ok
+  grep -q "금지된 실패 대응" AGENTS.md && bad "generate core: 개발 절(금지된 실패 대응)은 빠짐" || ok
+  [ ! -e .claude/agents/reviewer.md ] && [ ! -e .codex/agents/reviewer.toml ] && ok || bad "generate core: 개발 agent 파일 삭제"
+  [ ! -d .claude/skills/feature ] && [ -f .claude/skills/task-done/SKILL.md ] && [ -f .agents/skills/task-done/SKILL.md ] && ok || bad "generate core: 개발 skill만 빠짐"
+  grep -q 'git reset --hard' .claude/settings.json && bad "generate core: 개발 권한은 빠짐" || ok
+  grep -q 'Read(.env)' .claude/settings.json && ok || bad "generate core: 핵심 파일 권한 유지"
+  grep -q '^1\. \*\*Triage' AGENTS.md && grep -Eq '^[0-9]+\. \*\*막히면 멈춘다' AGENTS.md && ok || bad "generate core: 규칙 번호를 다시 매김"
+  cp "$TMP/def.bak" .harness/harness.toml; "$H" generate >/dev/null
+  cmp -s AGENTS.md "$TMP/agents.gen.bak" && [ -f .claude/agents/reviewer.md ] && ok || bad "generate: 팩을 다시 켜면 원래대로"
+  # 경로별 규칙 / 조건 규칙 / 필요할 때 읽는 규칙
+  mkdir -p .harness/project/rules
+  printf -- '---\nload: paths\npaths: ["**/*.kt", "build.gradle.kts"]\n---\nKotlin 파일은 ktlint 규칙을 따른다.\n' > .harness/project/rules/kotlin-style.md
+  printf -- '---\nload: when\nwhen: tier=FULL\n---\nFULL 작업은 설계 승인 전에 구현하지 않는다.\n' > .harness/project/rules/full-gate.md
+  printf -- '---\nload: on-demand\ntitle: 배포 절차\nwhen_to_read: 배포를 요청받았을 때\n---\n배포는 사용자가 직접 한다.\n' > .harness/project/rules/deploy.md
+  "$H" generate >/dev/null
+  grep -q '"\*\*/\*\.kt"' .claude/rules/kotlin-style.md 2>/dev/null && grep -q 'ktlint' .claude/rules/kotlin-style.md && ok || bad "generate paths: Claude .claude/rules 에 paths 지정"
+  grep -q 'kotlin-style](.harness/project/rules/kotlin-style.md)' AGENTS.md && ok || bad "generate paths: 진입 문서에 경로 목록 (Codex용)"
+  grep -q 'ktlint' AGENTS.md && bad "generate paths: 본문은 진입 문서에 넣지 않음" || ok
+  grep -q '\[배포 절차\](.harness/project/rules/deploy.md) — 배포를 요청받았을 때' AGENTS.md && ok || bad "generate on-demand: 링크만"
+  grep -q '설계 승인 전에' AGENTS.md && bad "generate when: 진입 문서에 넣지 않음" || ok
+  printf '# Current Task\n- Task: t\n- Triage / Workflow: FULL / feature\n' > .harness/state/current.md
+  CLAUDE_PROJECT_DIR="$W" sh .harness/hooks/session-start.sh </dev/null > "$TMP/out" 2>&1
+  expect_out "FULL 작업은 설계 승인 전에" "session-start when: 조건이 맞으면 주입"
+  printf '# Current Task\n- Task: t\n- Triage / Workflow: LIGHT / feature\n' > .harness/state/current.md
+  CLAUDE_PROJECT_DIR="$W" sh .harness/hooks/session-start.sh </dev/null > "$TMP/out" 2>&1
+  refute_out "설계 승인 전에" "session-start when: 조건이 아니면 넣지 않음"
+  rm -rf .harness/project/rules .harness/state/current.md; "$H" generate >/dev/null
+  [ ! -e .claude/rules/kotlin-style.md ] && ok || bad "generate: 원본이 사라진 생성물은 지움"
+  # 항상 로드되는 분량 예산
+  sed 's/^always_lines = .*/always_lines = 10/' "$TMP/def.bak" > .harness/harness.toml
+  expect_rc 1 "generate --check: 예산 초과는 실패" "$H" generate --check
+  expect_out "over budget 10" "generate: 예산 초과 안내"
+  cp "$TMP/def.bak" .harness/harness.toml
+  echo "<!-- 손으로 고침 -->" >> AGENTS.md
+  expect_rc 1 "generate --check: 손으로 고친 생성물 감지" "$H" generate --check
+  expect_out "out of date: AGENTS.md" "generate --check: 어긋난 파일 이름"
+  "$H" generate >/dev/null
+fi
+
 # ---------- memory-check ----------
 mkdir -p src/mail src/auth
 echo 'interface Mailer' > src/mail/Mailer.kt; echo a > src/auth/A.kt

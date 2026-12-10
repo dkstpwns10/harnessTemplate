@@ -1,4 +1,5 @@
 ---
+# 생성됨: .harness/agents/reviewer.md 에서 harness generate. 직접 고치지 않는다.
 name: reviewer
 description: 변경 사항을 Spec 축(요구사항·정확성·보안·테스트)과 Standards 축(프로젝트 코딩 규칙·구조·smell)으로 독립 검토. 구현이 끝난 뒤 STANDARD/FULL 작업에서 사용. 입력은 요구사항 경로 + 변경 파일 + verify 결과 (+ 선택: `axis: spec|standards`)만 전달할 것 (구현 의도 설명 금지).
 tools: Read, Grep, Glob, Bash

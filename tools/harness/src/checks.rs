@@ -52,7 +52,9 @@ fn count(re: &Regex, ls: &[&str]) -> usize {
 }
 
 pub fn integrity() -> i32 {
-    if Path::new(".harness/skills").is_dir() {
+    if Path::new(".harness/harness.toml").is_file() {
+        crate::gen::run(&["--check".into()]);
+    } else if Path::new(".harness/skills").is_dir() {
         crate::sync::run(&["--check".into()]);
     }
     memory(&["-q".into()]);

@@ -1,4 +1,5 @@
 ---
+# 생성됨: .harness/agents/debugger.md 에서 harness generate. 직접 고치지 않는다.
 name: debugger
 description: 실패의 root cause를 증거 기반 가설 검증으로 추적하고 수정안을 제안 (코드 수정 없음). 원인이 불명확하거나 가설이 충돌하는 STANDARD/FULL 버그, cross-module·동시성 문제에서 사용. 전체 대화 대신 Failure/Evidence/Changes Attempted/Rejected Hypotheses/Relevant Files를 전달할 것.
 tools: Read, Grep, Glob, Bash
