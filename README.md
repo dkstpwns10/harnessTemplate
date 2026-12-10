@@ -242,6 +242,8 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | Claude가 Bash(`printf > 파일`)로 파일을 씀 | 파일 도구 hook을 거치지 않아 보관되지 않았다 → guard-bash가 셸 명령의 쓰기·삭제 대상(리다이렉트, rm, mv, cp, tee, sed/perl -i, dd)을 실행 전에 보관 |
 | Codex 0.169 (`codex exec`, core만, trusted) | AGENTS.md는 읽음(규칙 1 제목을 정확히 답함). **hook은 `/hooks` 신뢰 전에는 하나도 돌지 않고**, `--dangerously-bypass-hook-trust`면 SessionStart는 돌지만 **PreToolUse는 code-mode `exec` 도구에 대해 불리지 않는다** — 파일 수정이 guard·보관을 거치지 않음 |
 | → 도구와 무관한 보관: `harness checkpoint` (세션 시작·Claude 프롬프트 제출·앱의 턴 시작) + `turn-diff`/`undo-turn --since` | 실제 Codex 턴(1화 고침 + 3화 새로 만듦)을 되돌려 두 파일이 턴 전과 같은 내용(md5)으로 돌아옴 |
+| 지휘 규칙 (core, Claude headless): 400자 초안 2개 | 메인이 직접 씀 — 작업이 작다고 본 것 (LIGHT 직접 처리는 규칙상 허용). `Triage:` 줄은 또 없음 (누락 0/2, OPEN) |
+| 지휘 규칙: 원고 8화를 읽고 설정집 만들기 | **통과 1/1** — 메인이 `current.md`와 지시서(`.harness/state/briefs/`)를 쓰고 `worker`에 맡김, 원고 8개 읽기는 subagent 안에서. 메인은 보고를 믿지 않고 결과물과 원고를 `grep`으로 대조한 뒤 DONE |
 | 시험 중 찾은 결함: 턴 시작 전 checkpoint가 없을 때 undo-turn이 기록 없는 파일을 "새 파일"로 보고 지움 (원고와 하네스 파일 삭제) | 되돌리기 전 보관으로 전부 복구. 수정: 턴 시작 전에 완전한 checkpoint가 있을 때만 "새 파일"로 판정, 시험 추가 |
 
 **4. 시험하지 않은 것과 한계**
@@ -295,6 +297,7 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | 핵심(core) / 개발(dev) 팩 | 비개발 분야는 core만 켠다. 규칙 4·6·7을 중립 부분과 개발 부분으로 나눔 (규칙 11 → 13개). triage·escalation·memory·report·task-done·task-resume를 분야 중립 본문 + 개발 보충으로 |
 | `harness-start` skill (core) | 비개발자용 첫 설정 인터뷰 — 일, 결과물, 지킬 것, 완료 확인 방법 → project.md와 프로젝트 규칙 |
 | `harness trust` | 신뢰하지 않은 폴더에서 allow·`.codex/`가 무시되는 문제 (앱이 동의를 받아 부른다) |
+| 지휘 규칙 (core): 메인 세션은 계획·결정·검토, 읽고 쓰는 양이 많은 단계는 작업 지시서만 받은 `worker`/새 세션 | 토큰 관리 — 메인 context에 탐색·구현 출력이 쌓이지 않게. 사용자 결정으로 out-of-scope의 "subagent는 읽기 전용만"을 바꿈 (런타임·swarm은 여전히 제외) |
 | 수정 전 원본 자동 보관 + `.harness/restore`, 작업 폴더 밖 수정 차단 | git을 모르는 사용자의 되돌리기 |
 | 진입 문서 분량 예산 | 규칙이 진입 문서로 모이는 추세(0.2.0 교훈)가 비대해지지 않게 |
 | `harness install` / `upgrade` (템플릿 내장, 사용자 수정 보존) | rsync 안내를 대체. 앱이 대신 부를 수 있다 |

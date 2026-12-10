@@ -186,10 +186,18 @@ pub fn agents_md(def: &Def, rs: &[Rule]) -> String {
     }
     let ags = agents(def);
     if !ags.is_empty() {
-        let names: Vec<String> = ags.iter().map(|a| format!("`{}`", a.get("name"))).collect();
+        let writes = |a: &&Rule| a.list("tools").iter().any(|t| t == "edit");
+        let workers: Vec<String> = ags.iter().filter(writes).map(|a| format!("`{}`", a.get("name"))).collect();
+        let readers: Vec<String> = ags.iter().filter(|a| !writes(a)).map(|a| format!("`{}`", a.get("name"))).collect();
+        let mut line = String::new();
+        if !workers.is_empty() {
+            line += &format!("{} — 작업 지시서를 받아 결과물을 만든다 (쓰기 가능). ", workers.join(" "));
+        }
+        if !readers.is_empty() {
+            line += &format!("{} — 독립 관점이 필요한 Role, 읽기 전용. ", readers.join(" "));
+        }
         o += &format!(
-            "## Subagent (독립 관점이 필요한 Role)\n\n{} — 모두 읽기 전용이다. 책임은 [roles](.harness/roles.md), 정의 원본은 `.harness/agents/`. CLI별 파일(`.claude/agents/`, `.codex/agents/`)은 생성물이다.",
-            names.join(" ")
+            "## Subagent\n\n{line}책임은 [roles](.harness/roles.md), 정의 원본은 `.harness/agents/`. CLI별 파일(`.claude/agents/`, `.codex/agents/`)은 생성물이다."
         );
         for r in by("section", "agents") {
             o += &format!(" {}", r.body);
