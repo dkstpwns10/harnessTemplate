@@ -123,6 +123,10 @@ A = CLI 기본 기능으로 강제, B = hook/script로 강제, C = 자연어 지
 | 작업 폴더 밖 파일 수정 (0.3.0) | **B** guard-paths 차단 (시스템 임시 폴더 제외, `[safety] workspace_only`) | **B** 같은 hook |
 | 생성물과 원본의 일치, 진입 문서 분량 | **B** `generate --check` (integrity-check·`verify full`이 부름) + selftest | 동일 |
 
+### Windows (2026-12-11 CI 실측)
+
+GitHub Actions `windows-latest`(Git Bash) selftest 357건 중 356건 통과 — 경로 정규화(드라이브·`\\?\`·`/c/`·UNC·대소문자 무시)로 작업 폴더 밖 차단·하네스 파일 보호·보관·restore가 Linux와 같은 판정을 낸다. 남은 1건: Codex `apply_patch` 안의 **상대 경로**(`*** Add File: ../escape.txt`)가 Windows에서 막히지 않는다 (원인 미확정). 영향은 작다 — Codex code-mode 실행에서는 PreToolUse hook이 불리지 않고, 하네스 빌더 앱은 엔진과 무관하게 턴마다 checkpoint로 되돌릴 수 있다. macOS·Ubuntu는 전부 통과.
+
 ### Gemini CLI (`targets`에 `gemini`를 넣었을 때, 0.3.x 추가)
 
 > **주의 (2026-12-11 확인)**: Gemini CLI는 2026-06-18부터 개인 계정(무료·Google AI Pro·Ultra) 요청을 받지 않는다 — 유료 Gemini API 키·기업 계정만 쓸 수 있고, 개인 사용자는 Antigravity CLI(`agy`)로 바뀌었다 ([공지](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)). `gemini` 대상은 그 사용자용으로 남겨 둔다. Antigravity 대상은 아직 없다.
