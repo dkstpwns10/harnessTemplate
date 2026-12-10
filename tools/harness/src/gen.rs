@@ -604,7 +604,9 @@ pub fn run(args: &[String]) -> i32 {
     let mut bad = false;
     if check {
         for (p, b) in &out {
-            if fs::read(p).ok().as_deref() != Some(b.as_slice()) {
+            // 줄 끝만 다른 것(Windows 체크아웃의 CRLF)은 같은 것으로 본다
+            let lf = |v: &[u8]| String::from_utf8_lossy(v).replace("\r\n", "\n");
+            if fs::read(p).ok().map(|cur| lf(&cur)) != Some(lf(b)) {
                 println!("HARNESS GEN: out of date: {p} (run harness generate)");
                 bad = true;
             }
@@ -618,7 +620,9 @@ pub fn run(args: &[String]) -> i32 {
             if let Some(parent) = Path::new(p).parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            if fs::read(p).ok().as_deref() != Some(b.as_slice()) {
+            // 줄 끝만 다른 것(Windows 체크아웃의 CRLF)은 같은 것으로 본다
+            let lf = |v: &[u8]| String::from_utf8_lossy(v).replace("\r\n", "\n");
+            if fs::read(p).ok().map(|cur| lf(&cur)) != Some(lf(b)) {
                 if let Err(e) = fs::write(p, b) {
                     eprintln!("HARNESS GEN: cannot write {p}: {e}");
                     return 2;
