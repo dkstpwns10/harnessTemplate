@@ -373,5 +373,16 @@ for a in .claude/agents/*.md; do
   grep -q '^name: ' "$a" && grep -q '^tools: ' "$a" && ! grep '^tools:' "$a" | grep -Eq 'Edit|Write' && ok || bad "agent가 읽기 전용이 아님: $a"
 done
 
+# ---------- 바이너리가 없을 때 (0.3.0) ----------
+if [ -d .harness/bin ]; then
+  mv .harness/bin "$TMP/bin.bak"
+  OLDPATH=$PATH; PATH=/usr/bin:/bin   # PATH의 harness도 안 보이게
+  [ "$(gb "git status")" = 2 ] && ok || bad "바이너리 없음: guard-bash는 막는 쪽(exit 2)"
+  pe 2 "$(ed src/A.kt)"
+  expect_rc 2 "바이너리 없음: verify는 NOT_CONFIGURED와 같은 exit 2" sh .harness/verify quick
+  expect_out "harness 바이너리가 없습니다" "바이너리 없음: 설치 안내"
+  PATH=$OLDPATH; mv "$TMP/bin.bak" .harness/bin
+fi
+
 echo "SELFTEST: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

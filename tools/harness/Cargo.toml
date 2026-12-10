@@ -1,0 +1,19 @@
+[package]
+name = "harness"
+version = "0.3.0"
+edition = "2021"
+description = "harnessTemplate의 검사·hook·생성 도구 (셸 스크립트를 대체하는 단일 바이너리)"
+license = "MIT"
+
+[[bin]]
+name = "harness"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

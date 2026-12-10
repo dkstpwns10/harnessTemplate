@@ -16,3 +16,7 @@ id_rsa*
 # personal
 CLAUDE.local.md
 AGENTS.override.md
+
+# harness 바이너리 (플랫폼별, 앱이나 빌드로 설치)
+.harness/bin/
+tools/harness/target/
