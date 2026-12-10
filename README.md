@@ -300,7 +300,7 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | `harness-start` skill (core) | 비개발자용 첫 설정 인터뷰 — 일, 결과물, 지킬 것, 완료 확인 방법 → project.md와 프로젝트 규칙 |
 | `harness trust` | 신뢰하지 않은 폴더에서 allow·`.codex/`가 무시되는 문제 (앱이 동의를 받아 부른다) |
 | 지휘 규칙 (core): 메인 세션은 계획·결정·검토, 읽고 쓰는 양이 많은 단계는 작업 지시서만 받은 `worker`/새 세션 | 토큰 관리 — 메인 context에 탐색·구현 출력이 쌓이지 않게. 사용자 결정으로 out-of-scope의 "subagent는 읽기 전용만"을 바꿈 (런타임·swarm은 여전히 제외) |
-| context 기준 `[context] heavy=50 full=75` (core, `when: context=…`) | 메인 세션이 무거울수록 직접 하는 일이 비싸진다 (매 답마다 전체를 다시 읽음). 50%↑ 고치는 일은 모두 `worker`, 75%↑ 상태 정리 후 새 세션·`/compact`를 **권함**. compact를 자동 실행하지 않는 이유: hook으로 실행할 수 없고, 이르게 하면 요약 손실이 잦다. Claude는 대화 기록의 usage, Codex는 token_count(창 크기 포함)를 읽는다. Claude 창 크기는 `window`(기본 200k, 넘으면 1M으로 봄) |
+| context 기준 `[context] heavy=50 full=75` (core, `when: context=…`) | 메인 세션이 무거울수록 직접 하는 일이 비싸진다 (매 답마다 전체를 다시 읽음). 50%↑ 고치는 일은 모두 `worker`, 75%↑ 상태 정리 후 새 세션·`/compact`를 **권함**. compact를 자동 실행하지 않는 이유: hook으로 실행할 수 없고, 이르게 하면 요약 손실이 잦다. Claude는 대화 기록의 usage, Codex는 token_count(창 크기 포함)를 읽는다. Claude 창 크기는 `window`(기본 1M, 200k 모델이면 200000으로 바꾼다) |
 | 수정 전 원본 자동 보관 + `.harness/restore`, 작업 폴더 밖 수정 차단 | git을 모르는 사용자의 되돌리기 |
 | 진입 문서 분량 예산 | 규칙이 진입 문서로 모이는 추세(0.2.0 교훈)가 비대해지지 않게 |
 | `harness install` / `upgrade` (템플릿 내장, 사용자 수정 보존) | rsync 안내를 대체. 앱이 대신 부를 수 있다 |

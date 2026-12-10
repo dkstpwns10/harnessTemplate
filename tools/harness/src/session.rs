@@ -161,7 +161,7 @@ fn context_conf() -> (u64, u64, u64) {
     let get = |k: &str, d: u64| {
         t.as_ref().and_then(|t| t.get("context")).and_then(|s| s.get(k)).and_then(|v| v.as_integer()).map(|v| v.max(0) as u64).unwrap_or(d)
     };
-    (get("heavy", 50), get("full", 75), get("window", 200_000))
+    (get("heavy", 50), get("full", 75), get("window", 1_000_000))
 }
 
 /// 대화 기록(transcript)의 마지막 응답에서 context 크기를 읽는다.
@@ -192,8 +192,6 @@ pub fn context_usage(transcript: &Path) -> Option<Context> {
     if window == 0 || used == 0 {
         return None;
     }
-    // 설정보다 큰 context를 쓰고 있으면 1M 창 모델이다
-    let window = if used > window && window == claude_window { 1_000_000 } else { window };
     let pct = used * 100 / window;
     let level = if pct >= full.max(heavy) { "full" } else if pct >= heavy { "heavy" } else { "" };
     Some(Context { pct, used, window, level: level.into() })
