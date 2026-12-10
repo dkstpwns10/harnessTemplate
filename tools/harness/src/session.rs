@@ -20,6 +20,7 @@ pub fn start() -> i32 {
     if std::env::set_current_dir(hook_root()).is_err() {
         return 0;
     }
+    checkpoint_if_on();
     let cur = read_lossy(CUR);
 
     if source == "compact" {
@@ -104,4 +105,26 @@ fn compact(cur: &str) {
     }
     crate::checks::memory(&["-q".into()]);
     crate::checks::manifest(&["-q".into()]);
+}
+
+/// [safety] backup·checkpoint 가 켜져 있으면 작업 폴더의 바뀐 파일을 보관한다 (조용히).
+fn checkpoint_if_on() {
+    let root = std::env::current_dir().unwrap_or_default();
+    let t = read_lossy(".harness/harness.toml").and_then(|s| s.parse::<toml::Table>().ok());
+    let on = |k: &str| t.as_ref().and_then(|t| t.get("safety")).and_then(|s| s.get(k)).and_then(|v| v.as_bool()).unwrap_or(true);
+    if on("backup") && on("checkpoint") {
+        crate::safety::checkpoint(&root, true);
+    }
+}
+
+/// UserPromptSubmit hook: 사용자가 새 일을 맡길 때마다 그 직전 상태를 보관한다 (출력 없음 → context에 아무것도 넣지 않는다).
+pub fn prompt_submit() -> i32 {
+    let mut input = String::new();
+    if !std::io::stdin().is_terminal() {
+        let _ = std::io::stdin().read_to_string(&mut input);
+    }
+    if std::env::set_current_dir(hook_root()).is_ok() {
+        checkpoint_if_on();
+    }
+    0
 }

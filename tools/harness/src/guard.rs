@@ -50,7 +50,184 @@ pub fn bash() -> i32 {
             return 2;
         }
     }
+    backup_bash_targets(&input);
     0
+}
+
+/// 셸 명령이 쓰거나 지울 파일을 실행 전에 보관한다 (리다이렉트, rm, mv, cp, tee, sed -i, truncate).
+/// 최선 노력이다: 변수·글롭·하위 셸 안의 경로는 찾지 못한다. 막지는 않는다.
+fn backup_bash_targets(input: &str) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(input) else { return };
+    let Some(cmd) = v["tool_input"]["command"].as_str() else { return };
+    let root = hook_root();
+    let (workspace_only, keep_backup) = safety_flags(&root);
+    if !keep_backup {
+        return;
+    }
+    let cwd = v["cwd"].as_str().map(str::to_string).unwrap_or_else(|| root.clone());
+    for t in bash_write_targets(cmd) {
+        let abs = if std::path::Path::new(&t).is_absolute() { t.clone() } else { format!("{cwd}/{t}") };
+        let abs = crate::safety::normalize(std::path::Path::new(&abs)).to_string_lossy().into_owned();
+        if workspace_only && !crate::safety::inside_workspace(&root, &abs) || !abs.starts_with(&root) {
+            continue;
+        }
+        backup_tree(std::path::Path::new(&root), &rel_path(&root, &abs), 0);
+    }
+}
+
+/// 디렉터리면 안의 파일을 (깊이·개수 제한 안에서) 보관한다.
+fn backup_tree(root: &std::path::Path, rel: &str, depth: usize) {
+    let p = root.join(rel);
+    if p.is_dir() {
+        if depth > 6 || rel.starts_with(".git") || rel.contains("/.git") || rel.contains("node_modules") {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(&p) else { return };
+        for e in rd.flatten().take(200) {
+            let child = format!("{}/{}", rel.trim_end_matches('/'), e.file_name().to_string_lossy());
+            backup_tree(root, &child, depth + 1);
+        }
+    } else {
+        crate::safety::backup(root, rel);
+    }
+}
+
+/// 셸 명령에서 쓰기·삭제 대상 경로를 뽑는다.
+pub fn bash_write_targets(cmd: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for seg in split_commands(cmd) {
+        let mut words: Vec<String> = Vec::new();
+        let mut it = seg.into_iter().peekable();
+        while let Some(w) = it.next() {
+            // 리다이렉트: > f, >> f, >f, 1>f, &>f (2>&1, /dev/null 제외)
+            let redirect = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
+            if let Some(rest) = redirect.strip_prefix(">>").or_else(|| redirect.strip_prefix(">|")).or_else(|| redirect.strip_prefix('>')) {
+                let target = if rest.is_empty() { it.next().unwrap_or_default() } else { rest.to_string() };
+                if !target.starts_with('&') && !target.is_empty() && target != "/dev/null" {
+                    out.push(target);
+                }
+                continue;
+            }
+            words.push(w);
+        }
+        // 래퍼와 환경 변수 대입을 건너뛴다
+        let mut i = 0;
+        while i < words.len() && (["sudo", "command", "nohup", "env", "time"].contains(&words[i].as_str()) || words[i].contains('=') && !words[i].starts_with('-')) {
+            i += 1;
+        }
+        let Some(name) = words.get(i).map(|w| w.rsplit('/').next().unwrap_or(w).to_string()) else { continue };
+        let args: Vec<&String> = words[i + 1..].iter().collect();
+        // 일반 인자 (-e 다음의 스크립트는 빼고)
+        let mut plain: Vec<String> = Vec::new();
+        let mut skip_next = false;
+        for a in &args {
+            if skip_next {
+                skip_next = false;
+                continue;
+            }
+            if *a == "-e" || *a == "--expression" {
+                skip_next = true;
+            } else if !a.starts_with('-') {
+                plain.push(a.to_string());
+            }
+        }
+        match name.as_str() {
+            "rm" | "unlink" | "truncate" | "shred" | "tee" | "mv" => out.extend(plain),
+            "cp" | "install" | "ln" => out.extend(plain.last().cloned()),
+            // -i, -i.bak, -0pi 처럼 묶인 짧은 옵션 안의 i
+            "sed" | "perl" if args.iter().any(|a| *a == "--in-place" || a.starts_with('-') && !a.starts_with("--") && a.contains('i')) => {
+                // -e 가 없으면 첫 일반 인자가 스크립트다
+                let has_e = args.iter().any(|a| *a == "-e" || *a == "--expression" || a.starts_with('-') && !a.starts_with("--") && a.ends_with('e'));
+                out.extend(plain.into_iter().skip(if has_e { 0 } else { 1 }));
+            }
+            "dd" => out.extend(args.iter().filter_map(|a| a.strip_prefix("of=").map(str::to_string))),
+            _ => {}
+        }
+    }
+    out.retain(|p| !p.is_empty() && !p.contains(['$', '*', '?', '`']) && !p.starts_with("/dev/"));
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// ; && || | 줄바꿈으로 나누고, 따옴표를 풀어 단어로 자른다.
+fn split_commands(cmd: &str) -> Vec<Vec<String>> {
+    let (mut segs, mut words, mut cur) = (Vec::new(), Vec::new(), String::new());
+    let mut chars = cmd.chars().peekable();
+    let mut quote: Option<char> = None;
+    let flush_word = |cur: &mut String, words: &mut Vec<String>| {
+        if !cur.is_empty() {
+            words.push(std::mem::take(cur));
+        }
+    };
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('"'), '\\') => {
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+            }
+            (Some(_), c) => cur.push(c),
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '\\') => {
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+            }
+            (None, ';' | '\n' | '|' | '(' | ')') => {
+                flush_word(&mut cur, &mut words);
+                segs.push(std::mem::take(&mut words));
+            }
+            (None, '&') if chars.peek() == Some(&'&') => {
+                chars.next();
+                flush_word(&mut cur, &mut words);
+                segs.push(std::mem::take(&mut words));
+            }
+            (None, '>') => {
+                // > 앞의 숫자·& 는 같은 단어로 둔다 (2>&1), 대상은 다음 단어
+                if !cur.chars().all(|x| x.is_ascii_digit() || x == '&') {
+                    flush_word(&mut cur, &mut words);
+                }
+                cur.push('>');
+                if matches!(chars.peek(), Some('>') | Some('|')) {
+                    cur.push(chars.next().unwrap());
+                }
+                if chars.peek() == Some(&'&') {
+                    cur.push(chars.next().unwrap());
+                    while matches!(chars.peek(), Some(d) if d.is_ascii_digit()) {
+                        cur.push(chars.next().unwrap());
+                    }
+                }
+                flush_word(&mut cur, &mut words);
+            }
+            (None, c) if c.is_whitespace() => flush_word(&mut cur, &mut words),
+            (None, c) => cur.push(c),
+        }
+    }
+    flush_word(&mut cur, &mut words);
+    segs.push(words);
+    segs.into_iter().filter(|s| !s.is_empty()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bash_write_targets as t;
+
+    #[test]
+    fn finds_write_targets() {
+        assert_eq!(t("printf 'x' > notes/a.txt"), vec!["notes/a.txt"]);
+        assert_eq!(t("echo hi >> \"my notes/b.txt\" 2>&1"), vec!["my notes/b.txt"]);
+        assert_eq!(t("mkdir -p 원고 && printf '테스트\\n' > 원고/메모.txt && cat 원고/메모.txt"), vec!["원고/메모.txt"]);
+        assert_eq!(t("rm -f a.txt b.txt; mv c.txt d.txt"), vec!["a.txt", "b.txt", "c.txt", "d.txt"]);
+        assert_eq!(t("cp src.txt dst.txt"), vec!["dst.txt"]);
+        assert_eq!(t("sed -i 's/a/b/' x.md y.md"), vec!["x.md", "y.md"]);
+        assert_eq!(t("cat a | tee -a log.txt >/dev/null"), vec!["log.txt"]);
+        assert!(t("ls -la; grep -r foo . 2>/dev/null").is_empty());
+        assert!(t("rm -rf $DIR/*").is_empty());
+        assert_eq!(t("perl -0pi -e 's/a/b/' '원고/1화.md'"), vec!["원고/1화.md"]);
+        assert_eq!(t("sed -i.bak -e 's/a/b/' x.md"), vec!["x.md"]);
+    }
 }
 
 /// 수정 대상 경로: Claude Code(file_path, notebook_path), Codex apply_patch(command/input 안의 *** … File: 줄).
@@ -112,7 +289,7 @@ pub fn paths() -> i32 {
 }
 
 /// .harness/harness.toml [safety] — workspace_only(기본 true), backup(기본 true).
-fn safety_flags(root: &str) -> (bool, bool) {
+pub fn safety_flags(root: &str) -> (bool, bool) {
     let t = read_lossy(format!("{root}/.harness/harness.toml")).and_then(|s| s.parse::<toml::Table>().ok());
     let get = |k: &str| t.as_ref().and_then(|t| t.get("safety")).and_then(|s| s.get(k)).and_then(|v| v.as_bool()).unwrap_or(true);
     (get("workspace_only"), get("backup"))

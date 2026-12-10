@@ -26,7 +26,10 @@ const USAGE: &str = "usage: harness <command> [args]
   install [<폴더>] [--packs core,dev] [--targets claude,codex]   바이너리에 든 템플릿 설치
   upgrade [<폴더>] [--adopt]           사용자 수정을 지키며 새 버전으로 (충돌은 .harness/state/upgrade/)
   trust [<폴더>] [--claude] [--codex]   사용자가 승인한 폴더를 CLI의 신뢰 목록에 등록
-  hook <guard-bash|guard-paths|session-start>
+  checkpoint [-q]                      작업 폴더에서 바뀐 파일만 보관 (CLI·도구와 무관)
+  turn-diff --since <초> [--json]      그 시점 이후 바뀐 파일
+  undo-turn --since <초>               그 시점 이후 바뀐 파일을 모두 그때 상태로
+  hook <guard-bash|guard-paths|session-start|prompt-submit>
   version";
 
 fn main() {
@@ -41,6 +44,9 @@ fn main() {
         "sync" => in_root(|| sync::run(&rest)),
         "generate" => in_root(|| gen::run(&rest)),
         "restore" => in_root(|| safety::restore(&rest)),
+        "checkpoint" => in_root(|| safety::checkpoint(std::path::Path::new("."), rest.iter().any(|a| a == "-q"))),
+        "turn-diff" => in_root(|| safety::turn_diff_cmd(&rest)),
+        "undo-turn" => in_root(|| safety::undo_turn(&rest)),
         "install" => install::install(&rest),
         "upgrade" => install::upgrade(&rest),
         "trust" => trust::run(&rest),
@@ -48,6 +54,7 @@ fn main() {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),
             "session-start" => session::start(),
+            "prompt-submit" => session::prompt_submit(),
             _ => usage(),
         },
         "version" | "--version" => {

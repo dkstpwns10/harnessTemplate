@@ -367,6 +367,7 @@ fn claude_settings(def: &Def, rs: &[Rule]) -> String {
         ]),
     );
     hooks.insert("SessionStart".into(), json!([{"hooks": hook("session-start.sh")}]));
+    hooks.insert("UserPromptSubmit".into(), json!([{"hooks": hook("prompt-submit.sh")}]));
     let _ = rs;
     let v = json!({"permissions": {"allow": allow, "ask": ask, "deny": deny}, "hooks": Value::Object(hooks)});
     serde_json::to_string_pretty(&v).unwrap() + "\n"

@@ -119,7 +119,7 @@ A = CLI 기본 기능으로 강제, B = hook/script로 강제, C = 자연어 지
 | 하네스 파일 임의 수정 | **B** guard-paths.sh(Edit/Write 차단) + `manifest`(다른 경로로 바뀐 것 감지) | **B** 같은 hook (apply_patch) + `manifest` |
 | 비밀 정보 커밋 | **B** `integrity-check`가 추가된 줄·새 파일에서 키·토큰 모양을 경고 (값은 출력 안 함). 차단은 아님 | 동일 |
 | 사용자 전용 skill (`retro`, `harness-init`) | **A** generate가 `disable-model-invocation: true` 주입 | **A** generate가 `agents/openai.yaml`에 `allow_implicit_invocation: false` 주입 |
-| 수정 전 원본 보관과 되돌리기 (0.3.0) | **B** guard-paths가 허용 직전에 `.harness/state/backup/`에 보관, `.harness/restore` | **B** 같은 hook (apply_patch의 Add/Update/Delete) |
+| 수정 전 원본 보관과 되돌리기 (0.3.0) | **B** guard-paths(파일 도구)와 guard-bash(셸 쓰기·삭제 대상)가 실행 직전에 `.harness/state/backup/`에 보관 + 세션 시작·프롬프트 제출 때 `checkpoint`. `.harness/restore`, `undo-turn` | **B 일부** SessionStart의 `checkpoint`만 확실 (0.169의 code-mode `exec`에는 PreToolUse가 불리지 않음, hook은 `/hooks` 신뢰 필요) → 앱은 턴마다 직접 `checkpoint` |
 | 작업 폴더 밖 파일 수정 (0.3.0) | **B** guard-paths 차단 (시스템 임시 폴더 제외, `[safety] workspace_only`) | **B** 같은 hook |
 | 생성물과 원본의 일치, 진입 문서 분량 | **B** `generate --check` (integrity-check·`verify full`이 부름) + selftest | 동일 |
 
@@ -239,6 +239,10 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | 신뢰하지 않은 폴더에서 hook 동작 | hook은 돈다. allow 규칙만 무시된다 → `harness trust` 추가 |
 | 수정 전 원본 보관 → `restore` (core, 원고 파일 고쳐 쓰기) | 통과 — 옛 초안이 보관됐고 `restore 1`로 돌아옴, 되돌리기 전 상태도 보관 |
 | 첫 응답의 `Triage:` 줄 (core, headless, LIGHT 고쳐 쓰기) | **실패 0/1** — 줄 없이 바로 작업. 가정(인물 이름)은 밝힘. 반복 시험 후 판단 (OPEN) |
+| Claude가 Bash(`printf > 파일`)로 파일을 씀 | 파일 도구 hook을 거치지 않아 보관되지 않았다 → guard-bash가 셸 명령의 쓰기·삭제 대상(리다이렉트, rm, mv, cp, tee, sed/perl -i, dd)을 실행 전에 보관 |
+| Codex 0.169 (`codex exec`, core만, trusted) | AGENTS.md는 읽음(규칙 1 제목을 정확히 답함). **hook은 `/hooks` 신뢰 전에는 하나도 돌지 않고**, `--dangerously-bypass-hook-trust`면 SessionStart는 돌지만 **PreToolUse는 code-mode `exec` 도구에 대해 불리지 않는다** — 파일 수정이 guard·보관을 거치지 않음 |
+| → 도구와 무관한 보관: `harness checkpoint` (세션 시작·Claude 프롬프트 제출·앱의 턴 시작) + `turn-diff`/`undo-turn --since` | 실제 Codex 턴(1화 고침 + 3화 새로 만듦)을 되돌려 두 파일이 턴 전과 같은 내용(md5)으로 돌아옴 |
+| 시험 중 찾은 결함: 턴 시작 전 checkpoint가 없을 때 undo-turn이 기록 없는 파일을 "새 파일"로 보고 지움 (원고와 하네스 파일 삭제) | 되돌리기 전 보관으로 전부 복구. 수정: 턴 시작 전에 완전한 checkpoint가 있을 때만 "새 파일"로 판정, 시험 추가 |
 
 **4. 시험하지 않은 것과 한계**
 
