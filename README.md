@@ -8,10 +8,10 @@
 
 1. `harness` 바이너리를 준비한다: Release에서 OS에 맞는 파일을 받거나, `cd tools/harness && cargo build --release`.
 2. 프로젝트 폴더에 설치: `harness install <폴더> --packs core,dev --targets claude,codex` (개발이 아니면 `--packs core`). 템플릿 파일·바이너리(`.harness/bin/`)·`.gitignore` 항목을 넣고, 진입 문서와 CLI별 설정을 생성한다. 기존 `CLAUDE.md` 등은 `.harness/project/imported/`에 보관된다.
-3. `.harness/selftest`로 이 환경에서 동작하는지 확인한다.
-4. CLI에서 `harness-init` skill 실행 (Claude Code `/harness-init`, Codex `$harness-init`) — 프로젝트 정보, 검증 명령, baseline을 대화로 채운다.
-5. 개발 팩이면 `.harness/verify quick`이 `VERIFY: PASS`로 끝나는지 확인한다. (`NOT_CONFIGURED`는 통과가 아니다.)
-6. **Codex를 쓴다면**: 프로젝트를 trusted로 표시하고 `/hooks`에서 hook 정의를 검토·신뢰한다. 그 전에는 `.codex/`의 설정·hook·규칙이 로드되지 않는다.
+3. 폴더 신뢰 등록: `harness trust <폴더>` — Claude Code(`~/.claude.json`)와 Codex(`~/.codex/config.toml`)에 이 폴더를 신뢰한 프로젝트로 넣는다. 신뢰하지 않은 폴더에서는 Claude가 `.claude/settings.json`의 allow를 무시하고 Codex는 `.codex/`를 읽지 않는다. 사용자 전역 설정을 바꾸므로 사용자가(또는 동의를 받은 앱이) 직접 실행한다. Codex hook은 Codex 안에서 `/hooks`로 한 번 검토·승인해야 실행된다.
+4. `.harness/selftest`로 이 환경에서 동작하는지 확인한다.
+5. CLI에서 `harness-start` skill — 무슨 일을 하는지, 결과물, 지킬 것, 완료 확인 방법을 묻고 `.harness/project/project.md`와 프로젝트 규칙(`.harness/project/rules/`) 초안을 만든다. 확정 후 `harness generate`.
+6. 개발 프로젝트면 이어서 `harness-init` skill (Claude Code `/harness-init`, Codex `$harness-init`) — 검증 명령, baseline, codemap. `.harness/verify quick`이 `VERIFY: PASS`로 끝나는지 확인한다 (`NOT_CONFIGURED`는 통과가 아니다).
 
 ## 사용법
 
@@ -37,7 +37,7 @@ Skill은 설명을 보고 CLI가 자동으로 불러오기도 한다 (예: 테�
 .harness/harness.toml      켜진 팩·대상 CLI·skill 표·명령/파일 권한·안전망·분량 예산
 .harness/rules/<팩>/*.md   규칙. frontmatter의 load로 언제 context에 들어갈지 정한다 (아래 "규칙의 로딩 방식")
 .harness/agents/*.md       Role 정의 (도구 중립: tier, tools) → .claude/agents, .codex/agents
-.harness/skills/<name>/    Agent Skills 원본: workflow 7 + 지식 5(coding, testing, reviewing, git-rules, kotlin 예시) + retro + harness-init
+.harness/skills/<name>/    Agent Skills 원본: workflow 7 + 지식 5(coding, testing, reviewing, git-rules, kotlin 예시) + retro + harness-start(core) + harness-init(dev). `SKILL.<팩>.md`는 그 팩이 켜졌을 때만 본문 뒤에 붙는 보충
 .harness/workflows/        triage, requirements, feature, bugfix, refactor, investigation, escalation, memory
 .harness/roles.md          7개 Role의 책임/제약/실행 위치/Tier
 .harness/templates/        prd, ticket, handoff, report, current, hitl-loop.sh
@@ -230,6 +230,16 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 
 교훈: 반드시 지켜야 하는 규칙은 `AGENTS.md`(항상 로드) 또는 해당 workflow의 skill 본문에 둔다. 지식 skill에만 둔 규칙은 그 skill이 로드되지 않으면 적용되지 않는다.
 
+**3-2. 0.3.0 확인 (2026-12-10, Claude Code 2.1.333, codex-cli 0.169.0)**
+
+| 확인 | 결과 |
+|---|---|
+| 생성된 `.codex/rules/harness.rules` (`codex execpolicy check`) | `git reset --hard`·`git push --force …` forbidden, `git commit` prompt — 0.2.0 파일과 같은 판정. 인자 순서가 바뀐 force push는 0.2.0과 같이 prompt(guard-bash가 막음) |
+| core만 설치한 폴더에서 Claude가 진입 문서를 읽는가 (headless) | 통과 — 규칙 10개를 그대로 나열 |
+| 신뢰하지 않은 폴더에서 hook 동작 | hook은 돈다. allow 규칙만 무시된다 → `harness trust` 추가 |
+| 수정 전 원본 보관 → `restore` (core, 원고 파일 고쳐 쓰기) | 통과 — 옛 초안이 보관됐고 `restore 1`로 돌아옴, 되돌리기 전 상태도 보관 |
+| 첫 응답의 `Triage:` 줄 (core, headless, LIGHT 고쳐 쓰기) | **실패 0/1** — 줄 없이 바로 작업. 가정(인물 이름)은 밝힘. 반복 시험 후 판단 (OPEN) |
+
 **4. 시험하지 않은 것과 한계**
 
 - **0.3.0**: 규칙 분리·번호 변경(11 → 13개) 뒤의 실제 세션 시험은 아직 하지 않았다 (selftest만). 생성된 문장은 0.2.0과 거의 같지만, 같은 통과율이라는 근거는 없다
@@ -278,7 +288,9 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 | 셸 스크립트 → 단일 바이너리 `harness` (셸 파일은 껍데기로 남김, 출력 동일) | POSIX `sh`·`awk`·`cksum` 차이 없이 3개 OS에서 같은 동작. 바이너리가 없으면 guard는 막는 쪽 |
 | `harness.toml` + `rules/` + `agents/` 원본에서 CLI별 파일 전체 생성 (`harness generate`) | 0.2.0은 skill만 생성하고 agent·권한·hook은 두 벌을 손으로 맞췄다 |
 | 규칙의 로딩 방식 `always / paths / when / on-demand` | 목적별로 파일을 나누되, 반드시 지킬 규칙은 도구가 로드하는 위치로 |
-| 핵심(core) / 개발(dev) 팩 | 비개발 분야는 core만 켠다. 규칙 4·6·7을 중립 부분과 개발 부분으로 나눔 (규칙 11 → 13개) |
+| 핵심(core) / 개발(dev) 팩 | 비개발 분야는 core만 켠다. 규칙 4·6·7을 중립 부분과 개발 부분으로 나눔 (규칙 11 → 13개). triage·escalation·memory·report·task-done·task-resume를 분야 중립 본문 + 개발 보충으로 |
+| `harness-start` skill (core) | 비개발자용 첫 설정 인터뷰 — 일, 결과물, 지킬 것, 완료 확인 방법 → project.md와 프로젝트 규칙 |
+| `harness trust` | 신뢰하지 않은 폴더에서 allow·`.codex/`가 무시되는 문제 (앱이 동의를 받아 부른다) |
 | 수정 전 원본 자동 보관 + `.harness/restore`, 작업 폴더 밖 수정 차단 | git을 모르는 사용자의 되돌리기 |
 | 진입 문서 분량 예산 | 규칙이 진입 문서로 모이는 추세(0.2.0 교훈)가 비대해지지 않게 |
 | `harness install` / `upgrade` (템플릿 내장, 사용자 수정 보존) | rsync 안내를 대체. 앱이 대신 부를 수 있다 |

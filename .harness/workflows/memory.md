@@ -5,16 +5,22 @@
 | 저장소 | 담는 것 | 수명 | 쓰는 때 | 공유 |
 |---|---|---|---|---|
 | `.harness/state/current.md` | 진행 중인 **작업 하나**의 상태 (등급, 계획, 한 일, 다음 행동) | 작업이 끝나면 지운다 | 단계가 바뀔 때, 멈출 때, 턴을 끝내기 전(다단계 작업) | 개인 (git 제외) |
-| `.harness/project/codemap.md` | **코드 구조에 대한 오래 유효한 사실** (모듈 책임, 진입점, 재사용할 abstraction, 확인된 함정) | 코드가 바뀔 때까지 | 조사·구현에서 새 사실을 확인했을 때 (사용자 승인 후) | 커밋 |
-| `docs/prd/<slug>.md` | 요구사항, AC, 변경 이력 | 기능 수명 | requirements workflow | 커밋 |
-| `docs/tickets/<prd-slug>/NN-*.md` | 큰 기능을 나눈 티켓 (Status, Blocked by, Notes) | 기능 수명 | feature workflow의 티켓 분할 | 커밋 |
 | `docs/decisions.md` | 결정과 이유 한 줄 (왜 이렇게 했는가) | 영구 | 결정이 내려졌을 때 | 커밋 |
 | `docs/adr/NNNN-<slug>.md` | 무겁고 되돌리기 어려운 결정의 맥락·대안·결과 ([ADR 기준](#adr은-드물게)) | 영구 | 기준을 만족하는 결정일 때 (사용자 승인 후) | 커밋 |
 | `docs/glossary.md` | 도메인 용어의 뜻 — 이 프로젝트에서 그 단어가 가리키는 것, 피할 동의어 | 영구 | 요구사항·설계 대화에서 용어가 정해졌을 때 | 커밋 |
-| `.harness/project/project.md` | 프로젝트 식별, 기술, 코드만 봐서는 모르는 규칙 | 영구 | harness-init, 규칙이 생겼을 때 | 커밋 |
-| `.harness/project/baseline.md` | 도입 전부터 실패하던 검증 | 해소될 때까지 | 사용자 승인 후 | 커밋 |
+| `.harness/project/project.md`, `.harness/project/rules/` | 프로젝트 식별, 결과물, 완료 확인 방법, 위험 신호, 보기만 해서는 모르는 규칙 | 영구 | harness-start(개발: harness-init), 규칙이 생겼을 때 | 커밋 |
+| `.harness/state/backup/` | AI가 파일을 고치기 전 원본 (자동, `.harness/restore`로 되돌림) | 14일·500건 | guard-paths hook이 자동으로 | 개인 (git 제외) |
 | `docs/improvements.md` | 하네스 자체의 개선 후보 | 처리될 때까지 | 반복 문제를 봤을 때 | 커밋 |
 | CLI 자체 메모리 (Claude Code auto memory 등) | **개인** 작업 습관·선호 | CLI가 관리 | CLI가 알아서 | 개인 |
+
+개발 팩을 켜면 아래가 더해진다.
+
+| 저장소 | 담는 것 | 수명 | 쓰는 때 | 공유 |
+|---|---|---|---|---|
+| `.harness/project/codemap.md` | **코드 구조에 대한 오래 유효한 사실** (모듈 책임, 진입점, 재사용할 abstraction, 확인된 함정) | 코드가 바뀔 때까지 | 조사·구현에서 새 사실을 확인했을 때 (사용자 승인 후) | 커밋 |
+| `docs/prd/<slug>.md` | 요구사항, AC, 변경 이력 | 기능 수명 | requirements workflow | 커밋 |
+| `docs/tickets/<prd-slug>/NN-*.md` | 큰 기능을 나눈 티켓 (Status, Blocked by, Notes) | 기능 수명 | feature workflow의 티켓 분할 | 커밋 |
+| `.harness/project/baseline.md` | 도입 전부터 실패하던 검증 | 해소될 때까지 | 사용자 승인 후 | 커밋 |
 
 ## 규칙
 

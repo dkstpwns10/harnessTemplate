@@ -274,6 +274,19 @@ if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
   expect_out "충돌 — $G" "upgrade: 충돌 알림"
   [ ! -e "$I/.harness/skills/retro/SKILL.md" ] && ok || bad "upgrade: 사용자가 지운 파일은 다시 만들지 않음"
   (cd "$I" && .harness/bin/harness generate --check >/dev/null) && ok || bad "upgrade 후 generate --check 일치"
+  # 팩 보충 skill: core만 켠 곳에는 개발 내용이 없다
+  grep -q 'verify' "$I/.claude/skills/task-done/SKILL.md" && bad "core: task-done에 개발 검증 문장 없음" || ok
+  grep -q '개발 팩: 검증 근거' .claude/skills/task-done/SKILL.md && grep -q '개발 팩: 검증 근거' .agents/skills/task-done/SKILL.md && ok || bad "dev: task-done에 SKILL.dev.md 보충이 붙음"
+  [ ! -e .claude/skills/task-done/SKILL.dev.md ] && ok || bad "보충 파일 자체는 복사하지 않음"
+  [ -f "$I/.claude/skills/harness-start/SKILL.md" ] && [ ! -e "$I/.claude/skills/harness-init" ] && ok || bad "core: harness-start만 있고 harness-init(개발)은 없음"
+  # 폴더 신뢰 등록 (사용자 전역 설정 — 가짜 HOME에서)
+  FH="$TMP/home"; mkdir -p "$FH"; printf '{"numStartups": 3, "projects": {}}\n' > "$FH/.claude.json"
+  expect_rc 0 "trust" env HOME="$FH" CODEX_HOME= "$H" trust "$I"
+  ABS=$(cd "$I" && pwd -P)
+  { ! command -v python3 >/dev/null 2>&1 || python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True and d['numStartups']==3" "$FH/.claude.json" "$ABS" 2>/dev/null; } && ok || bad "trust: ~/.claude.json 에 신뢰 등록, 다른 값 유지"
+  env HOME="$FH" CODEX_HOME= "$H" trust "$I" >/dev/null
+  [ "$(grep -c "^\[projects.\"$ABS\"\]" "$FH/.codex/config.toml")" = 1 ] && grep -q '^trust_level = "trusted"' "$FH/.codex/config.toml" && ok || bad "trust: Codex config.toml 한 번만 등록"
+  [ -f "$FH/.claude.json.harness-bak" ] && ok || bad "trust: 바꾸기 전 ~/.claude.json 보관"
 fi
 
 # ---------- memory-check ----------

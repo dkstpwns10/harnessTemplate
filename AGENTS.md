@@ -58,7 +58,8 @@ Skill은 [Agent Skills](https://agentskills.io) 형식이다. CLI가 설명을 �
 | 지식 | `git-rules` | commit·branch·checkpoint·되돌리기 |
 | 지식 | `kotlin` | Kotlin 코드 (프로젝트에서 사용 시) |
 | 개선 | `retro` | 사용자가 회고를 요청할 때 — 세션 기록에서 하네스·저장소 개선 후보를 찾는다 |
-| 설정 | `harness-init` | 하네스 도입 시 1회 |
+| 설정 | `harness-start` | 하네스를 처음 설정할 때 — 일, 결과물, 지킬 것, 완료 확인 방법을 묻고 프로젝트 규칙 초안을 만든다 |
+| 설정 | `harness-init` | 개발 프로젝트 도입 시 1회 — 검증 명령, baseline, codemap |
 
 원본은 `.harness/skills/`(템플릿)와 `.harness/project/skills/`(프로젝트 전용)이다. `.claude/skills/`와 `.agents/skills/`는 `harness generate`가 만든 복사본이므로 직접 고치지 않는다.
 

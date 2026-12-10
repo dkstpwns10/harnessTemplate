@@ -9,6 +9,7 @@ mod install;
 mod safety;
 mod session;
 mod sync;
+mod trust;
 mod util;
 mod verify;
 
@@ -24,6 +25,7 @@ const USAGE: &str = "usage: harness <command> [args]
   restore [--list|<번호>|<파일>]          AI가 고치기 전 원본으로 되돌리기
   install [<폴더>] [--packs core,dev] [--targets claude,codex]   바이너리에 든 템플릿 설치
   upgrade [<폴더>] [--adopt]           사용자 수정을 지키며 새 버전으로 (충돌은 .harness/state/upgrade/)
+  trust [<폴더>] [--claude] [--codex]   사용자가 승인한 폴더를 CLI의 신뢰 목록에 등록
   hook <guard-bash|guard-paths|session-start>
   version";
 
@@ -41,6 +43,7 @@ fn main() {
         "restore" => in_root(|| safety::restore(&rest)),
         "install" => install::install(&rest),
         "upgrade" => install::upgrade(&rest),
+        "trust" => trust::run(&rest),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),

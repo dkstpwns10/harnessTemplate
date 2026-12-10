@@ -55,8 +55,32 @@ pub fn sources() -> Vec<(String, PathBuf)> {
     m.into_iter().collect()
 }
 
+/// 켜진 팩 (harness.toml 이 없으면 None = 전부 켜진 것으로 본다).
+fn enabled_packs() -> Option<Vec<String>> {
+    match crate::gen::load() {
+        Some(Ok(d)) => Some(d.packs),
+        _ => None,
+    }
+}
+
 pub fn build(src: &Path, target: &str) -> Tree {
     let mut t = read_tree(src);
+    // 팩 보충: SKILL.<팩>.md 는 그 팩이 켜져 있을 때만 SKILL.md 뒤에 붙인다 (파일 자체는 복사하지 않는다)
+    let packs = enabled_packs();
+    let addenda: Vec<String> = t.keys().filter(|k| k.starts_with("SKILL.") && k.ends_with(".md") && k.as_str() != "SKILL.md").cloned().collect();
+    for k in addenda {
+        let add = t.remove(&k).unwrap_or_default();
+        let pack = &k["SKILL.".len()..k.len() - ".md".len()];
+        if packs.as_ref().map(|ps| ps.iter().any(|p| p == pack)).unwrap_or(true) {
+            if let Some(main) = t.get_mut("SKILL.md") {
+                if !main.ends_with(b"\n") {
+                    main.push(b'\n');
+                }
+                main.push(b'\n');
+                main.extend_from_slice(&add);
+            }
+        }
+    }
     let user_only = t.remove("USER_INVOKED").is_some();
     if !user_only {
         return t;

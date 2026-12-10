@@ -43,6 +43,19 @@ STATUS: BLOCKED | NEEDS USER DECISION
 
 | 입력 | 확인 |
 |---|---|
+| 요청 충족 | 원 요청(또는 요구사항 문서)의 각 항목 ↔ 충족 근거: 결과물의 어느 부분인지, 어떻게 확인했는지 |
+| 완료 확인 방법 | `.harness/project/project.md`의 "완료 확인 방법"을 실행·점검한 결과 (없으면 직접 열어 확인한 내용) |
+| 남은 위험 / 확인하지 못한 것 / Open Questions | 모두 나열 |
+
+- **DONE**: 위 전부 충족. 확인하지 못한 것이 있어도 사용자가 알 수 있게 적었고, 핵심 요구의 확인을 대신하지 않는 경우만.
+- **BLOCKED**: 외부 요인·반복 실패·증거 부족으로 진행 불가 (중단 보고 첨부).
+- **NEEDS USER DECISION**: 진행은 가능하나 요구사항·trade-off·정책 결정이 필요, 또는 요청 충족 여부가 판단 불가.
+- 결과물이 만들어졌어도 요청을 채웠는지 확인되지 않았으면 DONE이 아니다.
+
+### 개발 팩을 켠 경우 (위 표에 더해)
+
+| 입력 | 확인 |
+|---|---|
 | Acceptance Criteria | PRD의 각 항목 ↔ 충족 근거(테스트명/동작 확인). PRD가 없으면 원 요청 문장 단위로 대응 |
 | Verification | `.harness/verify full` PASS (LIGHT는 quick PASS). 출력의 마지막 `VERIFY:` 줄 인용 |
 | Evidence | 보고 직전 `.harness/verify status`가 `EVIDENCE: FRESH` (검증 뒤 코드가 바뀌지 않음). `STALE`이면 다시 verify |
@@ -50,9 +63,6 @@ STATUS: BLOCKED | NEEDS USER DECISION
 | Review | BLOCKER/MAJOR 없음 (해당 등급) |
 | 남은 위험 / Not Verified / Open Questions | 모두 나열 |
 
-- **DONE**: 위 전부 충족. Not Verified가 있어도 사용자가 인지할 수 있게 명시했고 핵심 요구사항 검증을 대체하지 않는 경우만.
-- **BLOCKED**: 외부 요인·반복 실패·증거 부족으로 진행 불가 (중단 보고 첨부).
-- **NEEDS USER DECISION**: 구현은 가능하나 요구사항·trade-off·정책 결정이 필요, 또는 AC 충족 여부가 판단 불가.
 - 테스트가 통과해도 AC가 충족되지 않았거나 확인되지 않았으면 DONE이 아니다.
 
 판정 보고는 [report 템플릿](../templates/report.md).
