@@ -258,7 +258,8 @@ fn agents(def: &Def) -> Vec<Rule> {
     for p in ps {
         let Some(text) = read_lossy(&p) else { continue };
         let (fm, body) = frontmatter(&text);
-        let r = Rule { src: p.to_string_lossy().into_owned(), file: p.file_stem().unwrap().to_string_lossy().into_owned(), fm, body };
+        // 생성물에 적는 경로는 OS와 상관없이 / (Windows에서 \\가 섞이면 생성물이 달라진다)
+        let r = Rule { src: format!(".harness/agents/{}", p.file_name().unwrap().to_string_lossy()), file: p.file_stem().unwrap().to_string_lossy().into_owned(), fm, body };
         if def.on(r.get("pack")) {
             v.push(r);
         }
