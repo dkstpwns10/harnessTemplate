@@ -48,10 +48,19 @@ fn write_index(root: &Path, es: &[Entry]) {
 /// 작업 폴더 안인가. 시스템 임시 폴더는 예외로 허용한다.
 pub fn inside_workspace(root: &str, target: &str) -> bool {
     let tmp = std::env::temp_dir();
-    let tmps: Vec<String> = [tmp.to_string_lossy().into_owned(), fs::canonicalize(&tmp).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect();
+    // temp_dir()와 그 실제 경로, 그리고 TEMP/TMP/TMPDIR 환경변수가 가리키는 폴더 (Windows는 8.3 짧은 이름으로 오기도 한다)
+    let mut tmps: Vec<String> = Vec::new();
+    let mut cands = vec![tmp.to_string_lossy().into_owned(), fs::canonicalize(&tmp).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()];
+    for k in ["TEMP", "TMP", "TMPDIR"] {
+        if let Some(v) = crate::util::env_nonempty(k) {
+            cands.push(crate::util::native_path(&v));
+        }
+    }
+    for c in cands {
+        if !c.is_empty() && !tmps.contains(&c) {
+            tmps.push(c);
+        }
+    }
     let win = cfg!(windows);
     if inside_with(root, target, win, &tmps) {
         return true;
