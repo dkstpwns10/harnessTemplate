@@ -200,8 +200,10 @@ fn resolve(dir: &Path, rel: &str) -> i32 {
     lock.insert(rel.to_string(), cksum(b).to_string());
     let _ = write_lock(dir, &lock);
     let _ = fs::remove_file(dir.join(".harness/state/upgrade").join(rel));
+    // 합친 내용(예: harness.toml)을 생성물에 반영하고, 바뀐 하네스 파일을 승인된 상태로 기록한다
+    let rc = generate_in(dir);
     println!("HARNESS UPGRADE: {rel} 충돌을 해결한 것으로 기록했습니다 (지금 파일은 사용자 수정으로 유지됩니다)");
-    0
+    rc
 }
 
 pub fn upgrade(args: &[String]) -> i32 {
