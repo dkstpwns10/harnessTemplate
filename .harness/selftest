@@ -127,7 +127,7 @@ allowed "cat docs/production-db-guide.md"
 # ---------- guard-paths ----------
 P=/p; SCR=/tmp   # 가짜 작업 폴더와 임시 폴더 (Windows는 실제로 해석되는 경로를 쓴다)
 # Windows: 가짜 작업 폴더가 시스템 임시 폴더 안이면 "폴더 밖" 대상이 임시 폴더 예외로 허용된다 → 저장소 아래(임시 폴더 밖)에 만들고 끝나면 지운다
-[ "$IS_WIN" = 1 ] && { PW="$(cygpath -m "$SRC")/.harness/state/selftest-$$"; mkdir -p "$PW" && P="$PW/p"; SCR=$(cygpath -m /tmp); trap 'rm -rf "$TMP" "$PW"' EXIT; }
+[ "$IS_WIN" = 1 ] && { PW="$(cygpath -m "$SRC")/.harness/state/selftest-$$"; mkdir -p "$PW/p" && P="$PW/p"; SCR=$(cygpath -m /tmp); trap 'rm -rf "$TMP" "$PW"' EXIT; }
 gp() { printf '%s' "$1" | CLAUDE_PROJECT_DIR="$P" HARNESS_UNLOCK="$2" sh .harness/hooks/guard-paths.sh >/dev/null 2>&1; echo $?; }
 pe() { [ "$(gp "$2" "$3")" = "$1" ] && ok || bad "guard-paths: want $1: $2 (unlock='$3')"; }
 ed() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s/%s"}}' "$P" "$1"; }
