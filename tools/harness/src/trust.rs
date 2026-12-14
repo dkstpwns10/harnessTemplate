@@ -23,6 +23,26 @@ fn atomic_write(p: &Path, s: &str) -> std::io::Result<()> {
     fs::rename(&tmp, p)
 }
 
+/// 같은 폴더인지 글자로 견준다. Windows는 `\\?\` 접두사를 떼고 구분자를 `/`로, 대소문자를 무시한다
+/// (Claude Code는 `C:/Users/x`, 우리 경로는 `C:\Users\x`처럼 같은 폴더를 다르게 적는다).
+pub fn same_folder(a: &str, b: &str) -> bool {
+    norm_folder(a) == norm_folder(b)
+}
+
+fn norm_folder(s: &str) -> String {
+    let s = s.trim_start_matches(r"\\?\");
+    if cfg!(windows) || s.contains('\\') || s.as_bytes().get(1) == Some(&b':') {
+        s.replace('\\', "/").trim_end_matches('/').to_lowercase()
+    } else {
+        s.trim_end_matches('/').to_string()
+    }
+}
+
+/// Claude Code가 ~/.claude.json 에 적는 모양: Windows는 `C:/Users/x`(앞으로 빗금), 그 밖은 그대로.
+fn claude_key(abs: &str) -> String {
+    if cfg!(windows) { abs.replace('\\', "/") } else { abs.to_string() }
+}
+
 fn trust_claude(home: &Path, abs: &str) -> Result<(), String> {
     let p = home.join(".claude.json");
     let mut v: Value = match fs::read_to_string(&p) {
@@ -34,9 +54,42 @@ fn trust_claude(home: &Path, abs: &str) -> Result<(), String> {
     };
     let root = v.as_object_mut().ok_or("~/.claude.json 이 객체가 아닙니다")?;
     let projects = root.entry("projects").or_insert_with(|| Value::Object(Map::new()));
-    let proj = projects.as_object_mut().ok_or("projects 가 객체가 아닙니다")?.entry(abs).or_insert_with(|| Value::Object(Map::new()));
-    proj.as_object_mut().ok_or("프로젝트 항목이 객체가 아닙니다")?.insert("hasTrustDialogAccepted".into(), Value::Bool(true));
+    let projects = projects.as_object_mut().ok_or("projects 가 객체가 아닙니다")?;
+    // 같은 폴더를 다른 글자로 적은 항목이 이미 있으면 모두 신뢰로 (Windows에서 대소문자·빗금이 다른 항목이 생긴다)
+    let mut keys: Vec<String> = projects.keys().filter(|k| same_folder(k, abs)).cloned().collect();
+    let main = claude_key(abs);
+    if !keys.contains(&main) {
+        keys.push(main);
+    }
+    for k in keys {
+        let proj = projects.entry(k).or_insert_with(|| Value::Object(Map::new()));
+        proj.as_object_mut().ok_or("프로젝트 항목이 객체가 아닙니다")?.insert("hasTrustDialogAccepted".into(), Value::Bool(true));
+    }
     atomic_write(&p, &(serde_json::to_string_pretty(&v).unwrap() + "\n")).map_err(|e| e.to_string())
+}
+
+/// `[projects."C:\\x"]` 또는 `[projects.'C:\x']` 줄에서 폴더 값을 꺼낸다.
+pub fn codex_header_folder(line: &str) -> Option<String> {
+    let inner = line.trim().strip_prefix("[projects.")?.strip_suffix(']')?.trim();
+    if let Some(q) = inner.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')) {
+        return Some(q.to_string());
+    }
+    let q = inner.strip_prefix('"')?.strip_suffix('"')?;
+    let mut out = String::new();
+    let mut it = q.chars();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some('\\') => out.push('\\'),
+                Some('"') => out.push('"'),
+                Some(o) => { out.push('\\'); out.push(o); }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
 }
 
 fn trust_codex(home: &Path, abs: &str) -> Result<PathBuf, String> {
@@ -46,7 +99,8 @@ fn trust_codex(home: &Path, abs: &str) -> Result<PathBuf, String> {
     let key = abs.replace('\\', "\\\\").replace('"', "\\\"");
     let header = format!("[projects.\"{key}\"]");
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    match lines.iter().position(|l| l.trim() == header) {
+    // Codex가 직접 적은 항목('…' 글자 그대로 문자열, 다른 대소문자·빗금)도 같은 폴더면 그 칸을 고친다 — 같은 표를 두 번 만들면 TOML이 깨진다
+    match lines.iter().position(|l| codex_header_folder(l).is_some_and(|f| same_folder(&f, abs))) {
         Some(h) => {
             let end = lines.iter().skip(h + 1).position(|l| l.trim_start().starts_with('[')).map(|i| h + 1 + i).unwrap_or(lines.len());
             match (h + 1..end).find(|&i| lines[i].trim_start().starts_with("trust_level")) {
@@ -129,4 +183,55 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
     rc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_folder_across_spellings() {
+        assert!(same_folder(r"C:\Users\Me\work", "C:/Users/Me/work"));
+        assert!(same_folder(r"\\?\C:\Users\Me\work", "c:/users/me/work/"));
+        assert!(!same_folder(r"C:\Users\Me\work", "C:/Users/Me/work2"));
+        assert!(same_folder("/home/me/work", "/home/me/work/"));
+        assert!(!same_folder("/home/me/Work", "/home/me/work"));
+    }
+
+    #[test]
+    fn codex_header_both_quotes() {
+        assert_eq!(codex_header_folder(r#"[projects."C:\\Users\\x"]"#).as_deref(), Some(r"C:\Users\x"));
+        assert_eq!(codex_header_folder(r"[projects.'C:\Users\x']").as_deref(), Some(r"C:\Users\x"));
+        assert_eq!(codex_header_folder("[projects]"), None);
+    }
+
+    fn tmp(n: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("harness-trust-{n}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn claude_marks_existing_spelling_too() {
+        let h = tmp("claude");
+        fs::write(h.join(".claude.json"), r#"{"projects":{"c:/users/me/work":{"hasTrustDialogAccepted":false,"x":1}}}"#).unwrap();
+        trust_claude(&h, r"C:\Users\Me\work").unwrap();
+        let v: Value = serde_json::from_str(&fs::read_to_string(h.join(".claude.json")).unwrap()).unwrap();
+        assert_eq!(v["projects"]["c:/users/me/work"]["hasTrustDialogAccepted"], true);
+        assert_eq!(v["projects"]["c:/users/me/work"]["x"], 1);
+    }
+
+    #[test]
+    fn codex_updates_existing_literal_table_without_duplicate() {
+        let h = tmp("codex");
+        fs::create_dir_all(h.join(".codex")).unwrap();
+        fs::write(h.join(".codex/config.toml"), "model = \"x\"\n\n[projects.'C:\\Users\\Me\\work']\ntrust_level = \"untrusted\"\n").unwrap();
+        std::env::remove_var("CODEX_HOME");
+        trust_codex(&h, r"C:\Users\Me\work").unwrap();
+        let t = fs::read_to_string(h.join(".codex/config.toml")).unwrap();
+        assert_eq!(t.matches("[projects.").count(), 1, "{t}");
+        assert!(t.contains("trust_level = \"trusted\""), "{t}");
+        assert!(t.parse::<toml::Table>().is_ok(), "{t}");
+    }
 }
