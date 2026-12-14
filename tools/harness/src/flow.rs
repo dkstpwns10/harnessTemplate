@@ -373,10 +373,10 @@ fn check_flow(root: &Path, flow: &str, issues: &mut Vec<Issue>) {
                     } else {
                         add(true, cfile.clone(), format!("'읽을 것'의 매번 쓰는 파일 `{p}` 이 없어요."));
                     }
-                } else if head.contains("이번 회차") {
+                } else if head.contains("이번 작업") || head.contains("이번 회차") {
                     let parent = Path::new(&p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
                     if !parent.is_empty() && !exists_any(&sp, &fp, &parent) {
-                        add(true, cfile.clone(), format!("'읽을 것'의 이번 회차 파일 `{p}` 의 상위 폴더도 없어요."));
+                        add(true, cfile.clone(), format!("'읽을 것'의 이번 작업 파일 `{p}` 의 상위 폴더도 없어요."));
                     }
                 }
             }
@@ -440,7 +440,7 @@ mod tests {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
     }
-    const STAGE: &str = "# 01_조사 - 자료 모으기\n\n## 읽을 것\n- 이번 회차: `../요청.md`\n- 매번: `../_자료/말투.md`\n읽지 말 것: 다른 회차\n\n## 할 일\n1. 읽을 것이 없거나 비어 있으면 멈춘다.\n\n## 결과\n`결과/조사.md`\n\n## 점검\n사람이 훑어본다.\n";
+    const STAGE: &str = "# 01_조사 - 자료 모으기\n\n## 읽을 것\n- 이번 작업: `../요청.md`\n- 매번: `../_자료/말투.md`\n읽지 말 것: 다른 작업\n\n## 할 일\n1. 읽을 것이 없거나 비어 있으면 멈춘다.\n\n## 결과\n`결과/조사.md`\n\n## 점검\n사람이 훑어본다.\n";
     fn good(root: &Path) {
         w(root, "블로그-글/흐름.md", "# 블로그 글\n\n목적\n\n[조사](01_조사/단계.md)\n");
         w(root, "블로그-글/_자료/말투.md", "친근하게\n");
@@ -483,7 +483,7 @@ mod tests {
         assert!(errs(&r, "블로그-글").iter().any(|m| m.contains("## 점검")));
         w(&r, "블로그-글/01_조사/단계.md", &STAGE.replace("말투.md", "없는.md"));
         assert!(errs(&r, "블로그-글").iter().any(|m| m.contains("../_자료/없는.md")));
-        // 이번 회차 입력은 파일이 없어도 상위 폴더가 있으면 통과
+        // 이번 작업 입력은 파일이 없어도 상위 폴더가 있으면 통과
         w(&r, "블로그-글/01_조사/단계.md", STAGE);
         assert!(errs(&r, "블로그-글").is_empty());
         w(&r, "블로그-글/01_조사/단계.md", &STAGE.replace("`../요청.md`", "`../없는폴더/요청.md`"));

@@ -625,14 +625,14 @@ if [ -x "$FB" ] || [ -x "$FB.exe" ]; then
   printf '# 글\n\n목적\n' > "$W/fl/글/흐름.md"
   printf '말투\n' > "$W/fl/글/_자료/말투.md"
   printf '# 흐름 아님\n' > "$W/fl/_보관/옛/흐름.md"
-  stage() { # stage <번호_이름> <이번회차경로> <매번경로> [점검절 포함: 1|0]
-    printf '# %s - 할 일\n\n## 읽을 것\n- 이번 회차: `%s`\n- 매번: `%s`\n\n## 할 일\n1. 읽을 것이 없으면 멈춘다.\n\n## 결과\n`결과/a.md`\n' "$1" "$2" "$3" > "$W/fl/글/$1/단계.md"
+  stage() { # stage <번호_이름> <이번작업경로> <매번경로> [점검절 포함: 1|0]
+    printf '# %s - 할 일\n\n## 읽을 것\n- 이번 작업: `%s`\n- 매번: `%s`\n\n## 할 일\n1. 읽을 것이 없으면 멈춘다.\n\n## 결과\n`결과/a.md`\n' "$1" "$2" "$3" > "$W/fl/글/$1/단계.md"
     [ "${4:-1}" = 1 ] && printf '\n## 점검\n사람이 읽어 본다.\n' >> "$W/fl/글/$1/단계.md"
   }
   stage 01_조사 ../요청.md ../_자료/말투.md
   stage 02_초안 ../01_조사/결과/조사.md ../_자료/말투.md
   printf 'x\n' > "$W/fl/글/01_조사/결과/조사.md"; printf '통과\n' > "$W/fl/글/01_조사/결과/점검.md"
-  expect_rc 0 "flow check: 좋은 흐름(이번 회차 입력은 파일이 없어도 통과)" "$FB" flow check fl/글
+  expect_rc 0 "flow check: 좋은 흐름(이번 작업 입력은 파일이 없어도 통과)" "$FB" flow check fl/글
   expect_rc 0 "flow list --json" "$FB" flow list --json
   expect_out '"dir":"fl/글"' "flow list: 흐름 폴더 경로"
   [ "$(grep -o '"contract"' "$TMP/out" | wc -l | tr -d ' ')" = 2 ] && ok || bad "flow list: 단계 2개"
