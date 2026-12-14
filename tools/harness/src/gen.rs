@@ -641,6 +641,9 @@ pub fn run(args: &[String]) -> i32 {
                 d = dir.parent();
             }
         }
+        let written: Vec<String> = out.keys().cloned().collect();
+        let removed: Vec<String> = stale.iter().map(|p| p.to_string()).collect();
+        crate::checks::restamp(&written, &removed);
         let list: String = out.keys().map(|k| format!("{k}\n")).collect();
         let _ = fs::write(LIST, format!("# harness generate 가 만든 파일 목록. 직접 고치지 않는다.\n{list}"));
         println!(

@@ -99,6 +99,10 @@ fn count_files(dir: &Path, top: bool) -> usize {
     let mut n = 0;
     for e in rd.flatten() {
         let Ok(t) = e.file_type() else { continue };
+        // .gitkeep 같은 숨김 파일은 결과가 아니다
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
         if t.is_dir() {
             n += count_files(&e.path(), false);
         } else if !(top && e.file_name().to_string_lossy() == "점검.md") {
@@ -445,6 +449,7 @@ mod tests {
         w(root, "블로그-글/01_조사/결과/점검.md", "통과\n");
         w(root, "블로그-글/02_초안/단계.md", &STAGE.replace("01_조사", "02_초안").replace("`../요청.md`", "`../01_조사/결과/조사.md`"));
         w(root, "블로그-글/02_초안/결과/점검.md", "실패: 분량 초과\n");
+        w(root, "블로그-글/02_초안/결과/.gitkeep", "");
     }
     fn errs(root: &Path, flow: &str) -> Vec<String> {
         let mut v = Vec::new();

@@ -348,6 +348,12 @@ if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
   (cd "$I" && "$H" manifest -q) > "$TMP/out" 2>&1; refute_out "WARN" "upgrade --resolve: 하네스 파일을 승인된 상태로 기록 (manifest 경고 없음)"
   "$H" upgrade "$I" > "$TMP/out" 2>&1; refute_out "충돌 — $G" "upgrade --resolve 뒤에는 같은 충돌이 다시 나오지 않음"
   (cd "$I" && .harness/bin/harness generate --check >/dev/null) && ok || bad "upgrade 후 generate --check 일치"
+  # 사용자 규칙(인터뷰·흐름) 추가 → generate: 생성물 지문은 새로 적고, 몰래 바꾼 원본은 계속 경고
+  mkdir -p "$I/.harness/project/rules"; printf -- '---\nload: always\nkind: rule\n---\n# 반복 업무: 시험\n시험 흐름은 `시험/흐름.md`부터 읽는다.\n' > "$I/.harness/project/rules/flow-시험.md"
+  (cd "$I" && .harness/bin/harness generate >/dev/null && .harness/bin/harness manifest -q) > "$TMP/out" 2>&1; refute_out "WARN" "generate: 사용자 규칙 반영 뒤 생성물은 승인된 상태 (manifest 경고 없음)"
+  grep -q "시험/흐름.md" "$I/AGENTS.md" && ok || bad "generate: 사용자 규칙이 AGENTS.md에 반영"
+  echo "- 몰래" >> "$I/.harness/rules/core/r20-decisions.md"
+  (cd "$I" && .harness/bin/harness generate >/dev/null && .harness/bin/harness manifest -q) > "$TMP/out" 2>&1; expect_out "changed since manifest: .harness/rules/core/r20-decisions.md" "generate: 바뀐 원본은 generate 뒤에도 경고"
   # 팩 보충 skill: core만 켠 곳에는 개발 내용이 없다
   grep -q 'verify' "$I/.claude/skills/task-done/SKILL.md" && bad "core: task-done에 개발 검증 문장 없음" || ok
   grep -q '개발 팩: 검증 근거' .claude/skills/task-done/SKILL.md && grep -q '개발 팩: 검증 근거' .agents/skills/task-done/SKILL.md && ok || bad "dev: task-done에 SKILL.dev.md 보충이 붙음"

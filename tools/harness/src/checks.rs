@@ -321,6 +321,28 @@ pub fn harness_files() -> Vec<String> {
     v
 }
 
+/// generate가 만든 파일만 지문을 새로 적는다 (원본이 아니라 원본에서 만든 결과라서).
+/// 원본(.harness/ 안 하네스 파일)의 지문은 건드리지 않으므로 원본을 몰래 바꾼 것은 그대로 경고된다.
+/// manifest.lock이 없으면 아무것도 하지 않는다.
+pub fn restamp(written: &[String], removed: &[String]) {
+    if !Path::new(MANIFEST_LOCK).is_file() {
+        return;
+    }
+    let sum = |f: &str| cksum(&fs::read(f).unwrap_or_default()).to_string();
+    let tracked = harness_files();
+    let mut lock = read_lock(MANIFEST_LOCK);
+    lock.retain(|(_, f)| !removed.contains(f));
+    for f in written.iter().filter(|f| tracked.contains(f)) {
+        let s = sum(f);
+        match lock.iter_mut().find(|(_, q)| q == f) {
+            Some(row) => row.0 = s,
+            None => lock.push((s, f.clone())),
+        }
+    }
+    let rows: String = lock.iter().map(|(s, f)| format!("{s}\t{f}\n")).collect();
+    let _ = fs::write(MANIFEST_LOCK, format!("# 하네스 파일 지문. .harness/manifest --update 가 만든다. 직접 고치지 않는다.\n{rows}"));
+}
+
 pub fn manifest(args: &[String]) -> i32 {
     let arg = args.first().map(String::as_str).unwrap_or("");
     let sum = |f: &str| cksum(&fs::read(f).unwrap_or_default()).to_string();
