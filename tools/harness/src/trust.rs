@@ -195,7 +195,9 @@ mod tests {
         assert!(same_folder(r"\\?\C:\Users\Me\work", "c:/users/me/work/"));
         assert!(!same_folder(r"C:\Users\Me\work", "C:/Users/Me/work2"));
         assert!(same_folder("/home/me/work", "/home/me/work/"));
-        assert!(!same_folder("/home/me/Work", "/home/me/work"));
+        if !cfg!(windows) {
+            assert!(!same_folder("/home/me/Work", "/home/me/work"));
+        }
     }
 
     #[test]

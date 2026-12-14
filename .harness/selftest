@@ -364,7 +364,8 @@ if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
   expect_rc 0 "trust" env HOME="$FH" CODEX_HOME= "$H" trust "$I"
   ABS=$(cd "$I" && pwd -P); [ "$IS_WIN" = 1 ] && ABS=$(cygpath -wl "$ABS")   # Windows: 바이너리는 C:\... 형태로 등록한다
   ABSE=$(printf '%s' "$ABS" | sed 's/\\/\\\\/g')   # TOML 키 안의 백슬래시는 두 배
-  { ! command -v python3 >/dev/null 2>&1 || python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True and d['numStartups']==3" "$FH/.claude.json" "$ABS" 2>/dev/null; } && ok || bad "trust: ~/.claude.json 에 신뢰 등록, 다른 값 유지"
+  ABSC=$(printf '%s' "$ABS" | tr '\\' '/')   # Claude Code는 Windows에서도 C:/... (앞으로 빗금)으로 적는다
+  { ! command -v python3 >/dev/null 2>&1 || python3 -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['projects'][sys.argv[2]]['hasTrustDialogAccepted'] is True and d['numStartups']==3" "$FH/.claude.json" "$ABSC" 2>/dev/null; } && ok || bad "trust: ~/.claude.json 에 신뢰 등록, 다른 값 유지"
   env HOME="$FH" CODEX_HOME= "$H" trust "$I" >/dev/null
   [ "$(grep -cxF "[projects.\"$ABSE\"]" "$FH/.codex/config.toml")" = 1 ] && grep -q '^trust_level = "trusted"' "$FH/.codex/config.toml" && ok || bad "trust: Codex config.toml 한 번만 등록"
   [ -f "$FH/.claude.json.harness-bak" ] && ok || bad "trust: 바꾸기 전 ~/.claude.json 보관"
