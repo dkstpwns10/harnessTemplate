@@ -1,5 +1,5 @@
 # 하네스 파일 지문. .harness/manifest --update 가 만든다. 직접 고치지 않는다.
-3439486402	AGENTS.md
+299116979	AGENTS.md
 2909377158	CLAUDE.md
 1497450777	.claude/agents/architect.md
 4032958148	.claude/agents/debugger.md
@@ -24,8 +24,8 @@
 3755760642	.harness/agents/researcher.md
 364861807	.harness/agents/reviewer.md
 4123588429	.harness/agents/worker.md
-873940526	.harness/generated.list
-4018617476	.harness/harness.toml
+1841093211	.harness/generated.list
+3048035835	.harness/harness.toml
 2866003540	.harness/hooks/guard-bash.sh
 56176829	.harness/hooks/guard-paths.sh
 1986405226	.harness/hooks/prompt-submit.sh
@@ -76,14 +76,16 @@
 3390034787	.harness/rules/dev/r61-reuse.md
 3272326583	.harness/rules/dev/s10-forbidden.md
 124400276	.harness/rules/dev/s41-state.md
-1441294606	.harness/selftest
+3625947705	.harness/selftest
 3815614609	.harness/skills/bugfix/SKILL.md
 4087484870	.harness/skills/coding/SKILL.md
 3082954225	.harness/skills/feature/SKILL.md
 3849165709	.harness/skills/git-rules/SKILL.md
+2352552704	.harness/skills/harness-flow/SKILL.md
 1735367500	.harness/skills/harness-init/SKILL.md
 4294967295	.harness/skills/harness-init/USER_INVOKED
-3761424503	.harness/skills/harness-start/SKILL.md
+3302829555	.harness/skills/harness-start/SKILL.md
+2683575432	.harness/skills/harness-tidy/SKILL.md
 2396923199	.harness/skills/investigate/SKILL.md
 3171238298	.harness/skills/kotlin/SKILL.md
 2840688418	.harness/skills/refactor/SKILL.md
@@ -99,6 +101,9 @@
 2982133454	.harness/sync
 3614463699	.harness/templates/brief.md
 4145417435	.harness/templates/current.md
+2313288153	.harness/templates/flow/단계.md
+2377742416	.harness/templates/flow/점검.md
+2561277046	.harness/templates/flow/흐름.md
 153678230	.harness/templates/handoff.md
 3405029625	.harness/templates/hitl-loop.sh
 3424338073	.harness/templates/prd.md

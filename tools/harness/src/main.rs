@@ -3,6 +3,7 @@
 //! 출력 문구와 종료 코드는 0.2.0 셸 버전과 같게 유지한다 (selftest가 그대로 확인한다).
 
 mod checks;
+mod flow;
 mod gen;
 mod guard;
 mod install;
@@ -30,6 +31,7 @@ const USAGE: &str = "usage: harness <command> [args]
   checkpoint [-q]                      작업 폴더에서 바뀐 파일만 보관 (CLI·도구와 무관)
   turn-diff --since <초> [--json]      그 시점 이후 바뀐 파일
   undo-turn --since <초>               그 시점 이후 바뀐 파일을 모두 그때 상태로
+  flow <list|check> [--json]           반복 업무 흐름 목록 / 점검
   hook <guard-bash|guard-paths|session-start|prompt-submit>
   version";
 
@@ -52,6 +54,7 @@ fn main() {
         "install" => install::install(&rest),
         "upgrade" => install::upgrade(&rest),
         "trust" => trust::run(&rest),
+        "flow" => in_root(|| flow::run(&rest)),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),

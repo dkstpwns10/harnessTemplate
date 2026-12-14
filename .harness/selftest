@@ -612,6 +612,39 @@ else
   echo "SKIP: git 없음 — integrity/commit 시험 건너뜀"
 fi
 
+# ---------- 반복 업무 흐름 (harness flow) ----------
+FB=.harness/bin/harness
+if [ -x "$FB" ] || [ -x "$FB.exe" ]; then
+  mkdir -p "$W/fl/글/_자료" "$W/fl/글/01_조사/결과" "$W/fl/글/02_초안/결과" "$W/fl/_보관/옛"
+  printf '# 글\n\n목적\n' > "$W/fl/글/흐름.md"
+  printf '말투\n' > "$W/fl/글/_자료/말투.md"
+  printf '# 흐름 아님\n' > "$W/fl/_보관/옛/흐름.md"
+  stage() { # stage <번호_이름> <이번회차경로> <매번경로> [점검절 포함: 1|0]
+    printf '# %s - 할 일\n\n## 읽을 것\n- 이번 회차: `%s`\n- 매번: `%s`\n\n## 할 일\n1. 읽을 것이 없으면 멈춘다.\n\n## 결과\n`결과/a.md`\n' "$1" "$2" "$3" > "$W/fl/글/$1/단계.md"
+    [ "${4:-1}" = 1 ] && printf '\n## 점검\n사람이 읽어 본다.\n' >> "$W/fl/글/$1/단계.md"
+  }
+  stage 01_조사 ../요청.md ../_자료/말투.md
+  stage 02_초안 ../01_조사/결과/조사.md ../_자료/말투.md
+  printf 'x\n' > "$W/fl/글/01_조사/결과/조사.md"; printf '통과\n' > "$W/fl/글/01_조사/결과/점검.md"
+  expect_rc 0 "flow check: 좋은 흐름(이번 회차 입력은 파일이 없어도 통과)" "$FB" flow check fl/글
+  expect_rc 0 "flow list --json" "$FB" flow list --json
+  expect_out '"dir":"fl/글"' "flow list: 흐름 폴더 경로"
+  [ "$(grep -o '"contract"' "$TMP/out" | wc -l | tr -d ' ')" = 2 ] && ok || bad "flow list: 단계 2개"
+  expect_out '"check":"pass"' "flow list: 점검 통과"
+  grep -q '_보관' "$TMP/out" && bad "flow list: _보관 안은 흐름이 아님" || ok
+  printf '실패: 분량 초과\n' > "$W/fl/글/02_초안/결과/점검.md"
+  "$FB" flow list --json > "$TMP/out"
+  expect_out '"check":"fail","reason":"분량 초과"' "flow list: 실패 점검과 이유"
+  stage 02_초안 ../01_조사/결과/조사.md ../_자료/없는.md
+  expect_rc 1 "flow check: 없는 매번 입력은 error" "$FB" flow check fl/글
+  expect_out "_자료/없는.md" "flow check: 메시지에 경로"
+  stage 02_초안 ../01_조사/결과/조사.md ../_자료/말투.md 0
+  expect_rc 1 "flow check: '## 점검' 빠짐은 error" "$FB" flow check fl/글 --json
+  expect_out '"ok":false' "flow check: json ok=false"
+  stage 02_초안 ../01_조사/결과/조사.md ../_자료/말투.md
+  expect_rc 0 "flow check: 인자 없이 전체" "$FB" flow check
+fi
+
 # ---------- 설정 파일 형식 ----------
 if command -v python3 >/dev/null 2>&1; then
   python3 -c "import json;json.load(open('.claude/settings.json'));json.load(open('.codex/hooks.json'))" 2>"$TMP/out" && ok || bad "JSON 설정 파싱: $(cat "$TMP/out")"

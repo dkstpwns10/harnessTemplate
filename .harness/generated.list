@@ -3,9 +3,11 @@
 .agents/skills/coding/SKILL.md
 .agents/skills/feature/SKILL.md
 .agents/skills/git-rules/SKILL.md
+.agents/skills/harness-flow/SKILL.md
 .agents/skills/harness-init/SKILL.md
 .agents/skills/harness-init/agents/openai.yaml
 .agents/skills/harness-start/SKILL.md
+.agents/skills/harness-tidy/SKILL.md
 .agents/skills/investigate/SKILL.md
 .agents/skills/kotlin/SKILL.md
 .agents/skills/refactor/SKILL.md
@@ -27,8 +29,10 @@
 .claude/skills/coding/SKILL.md
 .claude/skills/feature/SKILL.md
 .claude/skills/git-rules/SKILL.md
+.claude/skills/harness-flow/SKILL.md
 .claude/skills/harness-init/SKILL.md
 .claude/skills/harness-start/SKILL.md
+.claude/skills/harness-tidy/SKILL.md
 .claude/skills/investigate/SKILL.md
 .claude/skills/kotlin/SKILL.md
 .claude/skills/refactor/SKILL.md
