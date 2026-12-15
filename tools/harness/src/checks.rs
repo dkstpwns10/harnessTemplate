@@ -297,7 +297,7 @@ fn walk(dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-/// 하네스 파일 목록 (템플릿 소유). 프로젝트 소유·상태·생성된 skill·개인 설정·바이너리는 제외.
+/// 하네스 파일 목록 (템플릿 소유). 프로젝트 소유·상태·문서 텍스트 층·생성된 skill·개인 설정·바이너리는 제외.
 pub fn harness_files() -> Vec<String> {
     let mut v: Vec<String> = ["AGENTS.md", "CLAUDE.md"].iter().filter(|f| Path::new(f).is_file()).map(|s| s.to_string()).collect();
     if Path::new(".geminiignore").is_file() {
@@ -311,6 +311,7 @@ pub fn harness_files() -> Vec<String> {
         !(f.starts_with(".claude/skills/")
             || f.starts_with(".harness/project/")
             || f.starts_with(".harness/state/")
+            || f.starts_with(".harness/text/")
             || f.starts_with(".harness/bin/")
             || f == MANIFEST_LOCK
             || f == ".claude/settings.local.json"
