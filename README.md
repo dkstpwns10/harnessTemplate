@@ -336,6 +336,7 @@ C 항목의 우회 위험은 실재한다. 이 템플릿은 **차단보다 감�
 
 - `harness-flow` skill: 일을 묻고, 정말 흐름이 필요한지 판단한 뒤(한두 번 해 본 일이면 만들지 않는다) 초안 → 확정 → 생성 → 점검까지 한다.
 - `harness-tidy` skill: 어질러진 폴더를 목록 → 역할 분류 → 이동 계획표 → 승인 뒤 복사·정리 순으로 제안한다 (삭제하지 않고 `_보관/`).
+- `harness pack list [--json]` / `pack add <이름>` / `pack remove <이름>`: 켜진 팩(`harness.toml`의 `packs`)을 바꾸고 generate와 지문 갱신까지 한다 (core는 끌 수 없고, 없는 팩 이름은 오류). 하네스 빌더 앱의 '개발 팩 켜기'가 이 명령을 부른다.
 - `harness flow list [--json]`: 흐름과 단계별 결과 개수·점검 상태. `harness flow check [<폴더>…] [--json]`: 계약서의 빠진 절, 없는 입력 파일, 깨진 링크, 너무 긴 안내판을 찾는다 (error가 있으면 종료 코드 1).
 
 생각의 출처: icm-architect / ICM 논문(arXiv:2603.16021), MIT.

@@ -7,6 +7,7 @@ mod flow;
 mod gen;
 mod guard;
 mod install;
+mod pack;
 mod safety;
 mod session;
 mod sync;
@@ -31,6 +32,7 @@ const USAGE: &str = "usage: harness <command> [args]
   checkpoint [-q]                      작업 폴더에서 바뀐 파일만 보관 (CLI·도구와 무관)
   turn-diff --since <초> [--json]      그 시점 이후 바뀐 파일
   undo-turn --since <초>               그 시점 이후 바뀐 파일을 모두 그때 상태로
+  pack <list [--json]|add <이름>|remove <이름>>   켜진 팩(core, dev …)을 바꾸고 generate
   flow <list|check> [--json]           반복 업무 흐름 목록 / 점검
   hook <guard-bash|guard-paths|session-start|prompt-submit>
   version";
@@ -54,6 +56,7 @@ fn main() {
         "install" => install::install(&rest),
         "upgrade" => install::upgrade(&rest),
         "trust" => trust::run(&rest),
+        "pack" => in_root(|| pack::run(&rest)),
         "flow" => in_root(|| flow::run(&rest)),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),

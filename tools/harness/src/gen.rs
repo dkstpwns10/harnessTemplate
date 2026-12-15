@@ -368,8 +368,9 @@ fn claude_settings(def: &Def, rs: &[Rule]) -> String {
         }
     }
     for f in def.arr("files").into_iter().filter(|f| def.on(&s(f, "pack"))) {
-        deny.extend(sl(&f, "deny_read").iter().map(|x| format!("Read({x})")));
-        deny.extend(sl(&f, "deny_edit").iter().map(|x| format!("Edit({x})")));
+        // Claude Code 권한 규칙은 `!` 예외를 지원하지 않는다 — 넣으면 엉뚱한 규칙이 되므로 뺀다
+        deny.extend(sl(&f, "deny_read").iter().filter(|x| !x.starts_with('!')).map(|x| format!("Read({x})")));
+        deny.extend(sl(&f, "deny_edit").iter().filter(|x| !x.starts_with('!')).map(|x| format!("Edit({x})")));
     }
     let hook = |script: &str| json!([{"type": "command", "command": format!("sh \"$CLAUDE_PROJECT_DIR/.harness/hooks/{script}\""), "timeout": 10}]);
     let mut hooks = serde_json::Map::new();
@@ -646,6 +647,7 @@ pub fn run(args: &[String]) -> i32 {
         crate::checks::restamp(&written, &removed);
         let list: String = out.keys().map(|k| format!("{k}\n")).collect();
         let _ = fs::write(LIST, format!("# harness generate 가 만든 파일 목록. 직접 고치지 않는다.\n{list}"));
+        crate::checks::restamp(&[LIST.to_string()], &[]);
         println!(
             "HARNESS GEN: done → {} file(s){}, always-loaded {} / {} lines",
             out.len(),

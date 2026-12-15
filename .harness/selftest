@@ -152,6 +152,46 @@ pe 0 '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** U
 pe 2 '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: src/A.kt\n@@\n*** Update File: AGENTS.md\n@@\n*** End Patch"}}'
 pe 2 '{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: .env\n+X=1\n*** End Patch"}}'
 
+# ---------- guard-bash: git 전역 옵션·셸 구문 속 push, 작업 폴더 밖 쓰기 (0.3.x) ----------
+gbw() { printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "$P" "$1" | CLAUDE_PROJECT_DIR="$P" sh .harness/hooks/guard-bash.sh >/dev/null 2>&1; echo $?; }
+wb() { [ "$(gbw "$1")" = 2 ] && ok || bad "guard-bash: 폴더 밖/강제 push 차단해야 함: $1"; }
+wa() { [ "$(gbw "$1")" = 0 ] && ok || bad "guard-bash: 통과해야 함: $1"; }
+wb "git -C . push -f"
+wb "git -c x=y push --force origin main"
+wb "git --git-dir=.git push -f origin main"
+wb "git --no-pager -C sub push --force-with-lease"
+wb "git push -fu origin main"
+wb "git push origin +main"
+wb "ls && (git -C sub push -f)"
+wb "echo a; git -C . push --force"
+wb "bash -c 'git -C . push -f'"
+wb "git -C . reset --hard HEAD~1"
+wb "echo x > ../x"
+wb "echo x >> /etc/x"
+wb "cat a | tee ../x"
+wb "cp a /etc/b"
+wb "mv a ../b"
+wb "rm ../x"
+wb "rm -rf /var/lib/x"
+wb "touch ~/x"
+wb "mkdir -p /home/u/d"
+wb "cd .. && echo x > y"
+wb "sed -i s/a/b/ /etc/hosts"
+wa "git -C sub status"
+wa "git -C . push origin main"
+wa "git -c core.pager=cat log -n 3"
+wa "git commit -m 'docs: git -C . push -f 금지 안내'"
+wa "echo hi > out.txt"
+wa "cp a b"
+wa "mv a b"
+wa "rm -rf build"
+wa "echo x > /tmp/harness-selftest.txt"
+wa "echo x > /dev/null 2>&1"
+wa "mkdir -p out/sub && touch out/sub/a"
+wa "cd sub && echo x > y"
+wa "cat ../README.md"
+wa "echo \$HOME > a.txt"
+
 # ---------- 안전망 (0.3.0): 작업 폴더 밖 차단, 수정 전 원본 보관, 되돌리기 ----------
 pe 2 '{"tool_name":"Write","tool_input":{"file_path":"/etc/hosts"}}'
 pe 2 '{"tool_name":"Write","tool_input":{"file_path":"'"$P"'/../outside.txt"}}'
@@ -393,7 +433,7 @@ assert all("--gemini" in x["command"] for g in h.values() for e in g for x in e[
 PYEOF
   fi
   head -4 "$GD/.gemini/agents/worker.md" | grep -q '^name: worker$' && grep -q '^  - write_file$' "$GD/.gemini/agents/worker.md" && ! grep -q 'write_file' "$GD/.gemini/agents/reviewer.md" && ok || bad "gemini: agent 도구 (worker만 쓰기)"
-  grep -q '^!\.env\.example$' "$GD/.geminiignore" && grep -q '^\.env$' "$GD/.geminiignore" && ok || bad "gemini: .geminiignore 에 deny_read"
+  grep -q '^\.env$' "$GD/.geminiignore" && ! grep -q '^!' "$GD/.geminiignore" && ok || bad "gemini: .geminiignore 에 deny_read"
   # Claude·Codex 결과는 gemini 유무와 무관
   cp "$GD/.claude/settings.json" "$TMP/cs.json"; cp "$GD/AGENTS.md" "$TMP/ga.md"; cp "$GD/.codex/hooks.json" "$TMP/ch.json"
   sed -i.bak 's/^targets = .*/targets = ["claude", "codex"]/' "$GD/.harness/harness.toml"
@@ -438,6 +478,38 @@ PYEOF
   expect_rc 0 "upgrade: gemini 대상 폴더" "$H" upgrade "$GD"
   (cd "$GD" && "$H" generate --check >/dev/null) && [ -f "$GD/.gemini/settings.json" ] && ok || bad "upgrade 후 gemini 생성물 유지·일치"
 fi
+
+# ---------- pack 명령 / ! 권한 문법 / harness-skill ----------
+if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
+  expect_rc 0 "pack list" "$H" pack list
+  expect_out "^core  *on" "pack list: core 켜짐"
+  expect_rc 0 "pack list --json" "$H" pack list --json
+  expect_out '"enabled"' "pack list --json: enabled 목록"
+  expect_rc 2 "pack add: 없는 팩은 오류" "$H" pack add nope
+  expect_rc 2 "pack remove: core는 못 끈다" "$H" pack remove core
+  cp .harness/manifest.lock "$TMP/lock.bak" 2>/dev/null
+  expect_rc 0 "pack remove dev" "$H" pack remove dev
+  grep -q '^packs = \["core"\]' .harness/harness.toml && [ ! -e .claude/agents/reviewer.md ] && [ ! -d .claude/skills/feature ] && ok || bad "pack remove: harness.toml과 생성물 갱신"
+  expect_rc 0 "pack remove: 이미 꺼져 있으면 rc 0" "$H" pack remove dev
+  expect_rc 0 "generate --check: pack remove 뒤 일치" "$H" generate --check
+  "$H" manifest -q > "$TMP/out" 2>&1; refute_out "harness.toml" "pack remove: harness.toml 지문 다시 적음 (manifest 경고 없음)"
+  expect_rc 0 "pack add dev" "$H" pack add dev
+  grep -q '^packs = \["core", "dev"\]' .harness/harness.toml && [ -e .claude/agents/reviewer.md ] && [ -d .claude/skills/feature ] && ok || bad "pack add: harness.toml과 생성물 갱신"
+  expect_rc 0 "generate --check: pack add 뒤 일치" "$H" generate --check
+  "$H" manifest -q > "$TMP/out" 2>&1; refute_out "harness.toml" "pack add: harness.toml 지문 다시 적음 (manifest 경고 없음)"
+  expect_rc 0 "pack add: 이미 켜져 있으면 rc 0" "$H" pack add dev
+  # ! 로 시작하는 권한 항목은 Claude 설정에 넣지 않는다
+  grep -q '"Read(!' .claude/settings.json && bad "settings.json: ! 권한 항목이 있음" || ok
+  grep -q 'Read(.env)' .claude/settings.json && ok || bad "settings.json: .env 읽기 금지 유지"
+  cp .harness/harness.toml "$TMP/def2.bak"
+  sed 's/^deny_read = \[/deny_read = ["!.env.example", /' "$TMP/def2.bak" > .harness/harness.toml
+  "$H" generate >/dev/null 2>&1
+  grep -q '!.env.example' .claude/settings.json && bad "generate: ! 항목은 Claude 설정에서 제외" || ok
+  cp "$TMP/def2.bak" .harness/harness.toml; "$H" generate >/dev/null 2>&1
+fi
+# harness-skill: 새 스킬이 생성물에 생긴다
+[ -f .claude/skills/harness-skill/SKILL.md ] && [ -f .agents/skills/harness-skill/SKILL.md ] && [ -f .claude/skills/harness-skill/templates/sources.md ] && ok || bad "harness-skill: .claude/skills 와 .agents/skills 에 생성됨"
+grep -q '^name: harness-skill' .claude/skills/harness-skill/SKILL.md && [ "$(wc -l < .claude/skills/harness-skill/SKILL.md)" -le 500 ] && ok || bad "harness-skill: name, 500줄 이하"
 
 # ---------- memory-check ----------
 mkdir -p src/mail src/auth

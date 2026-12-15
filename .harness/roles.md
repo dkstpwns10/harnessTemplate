@@ -3,16 +3,18 @@
 Role = 책임. 기술 지식은 Skill, 순서는 Workflow, 능력 수준은 Tier. 기술별 Agent는 만들지 않고 `Implementer + kotlin`처럼 조합한다.
 모든 Role을 매번 쓰지 않는다. Triage 등급이 필요한 Role만 정한다.
 
+**팩에 따라 있는 Role이 다르다.** core 팩만 켜면 subagent는 `worker`뿐이다. 이름 뒤에 **(개발 팩)** 이 붙은 Role은 개발 팩을 켰을 때만 있고, 꺼져 있으면 호출하지 않는다 (없는 subagent를 부르지 않는다). 그 단계가 필요해 보이면 메인 세션이 직접 하거나 `worker`에 맡기고, 개발 팩이 필요하면 사용자에게 켜자고 제안만 한다 (`harness pack add dev`, 앱에서는 '개발 팩 켜기').
+
 | Role | 실행 위치 | 기본 Tier | 책임 | 제약 |
 |---|---|---|---|---|
-| Requirements Analyst | 메인 세션 (사용자와 대화) | STRONG | 인터뷰, 모호성/누락/edge case 탐색, PRD 초안 | 구현을 서두르지 않는다 |
-| PRD Reviewer | subagent `prd-reviewer` | BALANCED | completeness·충돌·위험 검토, 개선 제안 | 요구사항과 자기 의견을 분리. 읽기 전용 |
-| Architect | subagent `architect` | STRONG | 구조 설계, 기술 선택, trade-off, 영향 분석 | 구현하지 않는다. 읽기 전용 |
-| Researcher | subagent `researcher` | BALANCED (단순 탐색은 FAST) | 저장소·문서·의존성 조사, 영향 범위 | 코드를 수정하지 않는다. 읽기 전용 |
+| Requirements Analyst (개발 팩) | 메인 세션 (사용자와 대화) | STRONG | 인터뷰, 모호성/누락/edge case 탐색, PRD 초안 | 구현을 서두르지 않는다 |
+| PRD Reviewer (개발 팩) | subagent `prd-reviewer` | BALANCED | completeness·충돌·위험 검토, 개선 제안 | 요구사항과 자기 의견을 분리. 읽기 전용 |
+| Architect (개발 팩) | subagent `architect` | STRONG | 구조 설계, 기술 선택, trade-off, 영향 분석 | 구현하지 않는다. 읽기 전용 |
+| Researcher (개발 팩) | subagent `researcher` | BALANCED (단순 탐색은 FAST) | 저장소·문서·의존성 조사, 영향 범위 | 코드를 수정하지 않는다. 읽기 전용 |
 | Orchestrator | 메인 세션 | STRONG | 계획, 작업 지시서 작성, 결과물 검토, 결정 정리 | 읽고 쓰는 양이 많은 단계를 직접 하지 않는다 (AGENTS.md "지휘" 규칙). LIGHT는 직접 |
 | Implementer | subagent `worker` (작업 지시서로) · LIGHT는 메인 세션 | BALANCED (다중 파일·복잡: STRONG) | 결과물 작성·수정 (코드면 테스트 포함) | 지시서의 대상 밖 수정 금지, 기존 abstraction 먼저 조사 |
-| Reviewer | subagent `reviewer` | BALANCED (FULL의 Spec 축: STRONG) | Spec 축(요구사항·정확성·보안·테스트)과 Standards 축(`coding-standards.md`·구조·smell)을 분리해 검토 | Implementer의 설명을 전달받지 않는다 (입력: PRD/요청 + diff + 검증 결과). 코딩 규칙 적용은 구현자가 아니라 Reviewer 몫 |
-| Debugger | subagent `debugger` | STRONG (충돌 가설: REASONING) | 증거 수집, 가설 생성/검증, root cause, 수정 제안 | 추측만으로 수정하지 않는다. 코드를 직접 고치지 않고 제안한다 |
+| Reviewer (개발 팩) | subagent `reviewer` | BALANCED (FULL의 Spec 축: STRONG) | Spec 축(요구사항·정확성·보안·테스트)과 Standards 축(`coding-standards.md`·구조·smell)을 분리해 검토 | Implementer의 설명을 전달받지 않는다 (입력: PRD/요청 + diff + 검증 결과). 코딩 규칙 적용은 구현자가 아니라 Reviewer 몫 |
+| Debugger (개발 팩) | subagent `debugger` | STRONG (충돌 가설: REASONING) | 증거 수집, 가설 생성/검증, root cause, 수정 제안 | 추측만으로 수정하지 않는다. 코드를 직접 고치지 않고 제안한다 |
 
 ## 독립성 규칙
 

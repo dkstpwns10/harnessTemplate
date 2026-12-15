@@ -13,6 +13,8 @@ Codex의 `model`은 지정하지 않는다 (세션 모델을 상속). 모델을 
 
 ## 적용 지점 (이 표를 바꾸면 함께 바꾼다)
 
+아래 researcher·prd-reviewer·reviewer·architect·debugger는 개발 팩의 subagent다 (core만 켜면 `worker`만 있다). `worker`의 Tier는 `.harness/agents/worker.md`에서 정한다.
+
 | Role | Tier | Claude Code `.claude/agents/<role>.md` | Codex `.codex/agents/<role>.toml` |
 |---|---|---|---|
 | researcher | BALANCED | `model: sonnet` | `medium` |

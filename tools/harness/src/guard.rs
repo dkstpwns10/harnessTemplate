@@ -21,6 +21,7 @@ pub fn bash_rules() -> Vec<(String, &'static str)> {
     let at = |p: &str| format!("(?m){C}{p}");
     vec![
         (at(r##"git[[:space:]]+push[^";&|]*(--force|--force-with-lease|[[:space:]]-f([[:space:]"]|$))"##), "force push"),
+        (at(r##"git[[:space:]]+push[^";&|]*[[:space:]]\+[A-Za-z0-9_./*:-]"##), "force push (+refspec)"),
         (at(r##"git[[:space:]]+reset[[:space:]]+[^";&|]*--hard"##), "git reset --hard (미커밋 변경 손실)"),
         (at(r##"git[[:space:]]+clean[[:space:]]+[^";&|]*-[a-z]*f"##), "git clean -f (추적되지 않은 파일 삭제)"),
         (at(r##"git[[:space:]]+(checkout|restore)[[:space:]]+(--[[:space:]]+)?\.([[:space:]"]|$)"##), "전체 변경 되돌리기"),
@@ -50,8 +51,184 @@ pub fn bash() -> i32 {
             return 2;
         }
     }
+    let parsed = serde_json::from_str::<serde_json::Value>(&input).ok();
+    let cmd = parsed.as_ref().and_then(|v| v["tool_input"]["command"].as_str().map(str::to_string)).unwrap_or_else(|| input.clone());
+    // git 전역 옵션(-C, -c, --git-dir …)·셸 구문 분해·sh -c 안의 git도 같은 규칙으로 본다
+    let norm = normalized_git(&cmd);
+    if !norm.is_empty() {
+        for (re, why) in bash_rules().into_iter().filter(|(re, _)| re.contains("git[[:space:]]+")) {
+            if Regex::new(&re).expect("guard regex").is_match(&norm) {
+                eprintln!("BLOCKED by harness guard: {why} — 사용자에게 설명하고 직접 실행을 요청하세요. 우회하지 마세요.");
+                return 2;
+            }
+        }
+    }
+    let root = hook_root();
+    let (workspace_only, _) = safety_flags(&root);
+    if workspace_only {
+        let cwd = parsed.as_ref().and_then(|v| v["cwd"].as_str().map(str::to_string)).unwrap_or_else(|| root.clone());
+        let out = outside_writes(&cmd, &cwd, &root);
+        if let Some(t) = out.first() {
+            eprintln!("BLOCKED by harness guard: 작업 폴더 밖에 쓰거나 지우는 명령입니다 ({t}). 필요하면 사용자에게 경로와 이유를 말하고 직접 하도록 요청하세요. 우회하지 마세요.");
+            return 2;
+        }
+    }
     backup_bash_targets(&input);
     0
+}
+
+const WRAPPERS: [&str; 8] = ["sudo", "command", "nohup", "env", "time", "exec", "nice", "builtin"];
+
+/// 래퍼(sudo, env …)와 `VAR=x` 대입을 건너뛴 명령 위치.
+fn cmd_start(words: &[String]) -> usize {
+    let mut i = 0;
+    while i < words.len() && (WRAPPERS.contains(&words[i].as_str()) || words[i].contains('=') && !words[i].starts_with('-')) {
+        i += 1;
+    }
+    i
+}
+
+fn base_name(w: &str) -> String {
+    w.rsplit(['/', '\\']).next().unwrap_or(w).to_string()
+}
+
+/// 단어에서 리다이렉트를 떼어 (명령 단어, 리다이렉트 대상)으로 나눈다.
+fn split_redirects(seg: Vec<String>) -> (Vec<String>, Vec<String>) {
+    let (mut words, mut targets) = (Vec::new(), Vec::new());
+    let mut it = seg.into_iter();
+    while let Some(w) = it.next() {
+        // 리다이렉트: > f, >> f, >f, 1>f, &>f (2>&1, /dev/null 제외)
+        let redirect = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
+        if let Some(rest) = redirect.strip_prefix(">>").or_else(|| redirect.strip_prefix(">|")).or_else(|| redirect.strip_prefix('>')) {
+            let target = if rest.is_empty() { it.next().unwrap_or_default() } else { rest.to_string() };
+            if !target.starts_with('&') && !target.is_empty() && target != "/dev/null" {
+                targets.push(target);
+            }
+            continue;
+        }
+        words.push(w);
+    }
+    (words, targets)
+}
+
+/// 구분자로 나눈 명령 조각. `sh -c '…'`, `eval …` 안의 명령도 풀어서 함께 돌려준다.
+fn expand_segments(cmd: &str, depth: usize) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for seg in split_commands(cmd) {
+        let (words, _) = split_redirects(seg.clone());
+        out.push(seg);
+        let i = cmd_start(&words);
+        let Some(name) = words.get(i).map(|w| base_name(w)) else { continue };
+        if depth >= 3 {
+            continue;
+        }
+        if ["sh", "bash", "zsh", "dash", "ksh"].contains(&name.as_str()) {
+            if let Some(k) = words.iter().skip(i + 1).position(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c')) {
+                if let Some(script) = words.get(i + 1 + k + 1) {
+                    out.extend(expand_segments(script, depth + 1));
+                }
+            }
+        } else if name == "eval" && words.len() > i + 1 {
+            out.extend(expand_segments(&words[i + 1..].join(" "), depth + 1));
+        }
+    }
+    out
+}
+
+/// git 전역 옵션을 뗀 `git <하위명령> <인자…>` 줄들 (조각마다 한 줄). 규칙 정규식이 같은 모양으로 볼 수 있게 한다.
+/// 공백·셸 기호가 든 인자(커밋 메시지 등)는 `_`로 바꿔 규칙이 메시지 안의 글자를 오탐하지 않게 한다.
+pub fn normalized_git(cmd: &str) -> String {
+    const OPT_ARG: [&str; 9] = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env", "--attr-source"];
+    let mut lines = Vec::new();
+    for seg in expand_segments(cmd, 0) {
+        let (words, _) = split_redirects(seg);
+        let i = cmd_start(&words);
+        let Some(first) = words.get(i) else { continue };
+        let name = base_name(first);
+        if name != "git" && name != "git.exe" {
+            continue;
+        }
+        let mut j = i + 1;
+        while j < words.len() && words[j].starts_with('-') {
+            j += if OPT_ARG.contains(&words[j].as_str()) { 2 } else { 1 };
+        }
+        let Some(sub) = words.get(j) else { continue };
+        let mut line = format!("git {sub}");
+        for a in &words[j + 1..] {
+            let a = a.as_str();
+            let safe = !a.is_empty() && !a.contains(|c: char| c.is_whitespace() || ";&|\"'()`$<>".contains(c));
+            if !safe {
+                line += " _";
+            } else if sub == "push" && a.starts_with('-') && !a.starts_with("--") && a[1..].contains('f') {
+                line += " -f"; // -fu 처럼 묶인 짧은 옵션
+            } else {
+                line += &format!(" {a}");
+            }
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+fn home_dir() -> String {
+    env_nonempty("HOME").or_else(|| env_nonempty("USERPROFILE")).map(|h| native_path(&h)).unwrap_or_else(|| "/~home".to_string())
+}
+
+/// 셸 명령이 작업 폴더(와 임시 폴더) 밖에 쓰거나 지우는 대상 목록. 변수($VAR)가 든 경로는 판단하지 못해 건너뛴다 (HOME 제외).
+/// `cd`는 순서대로 따라간다. 명확한 쓰기 대상만 본다: 리다이렉트, rm·mv·tee·touch·mkdir·rmdir의 인자, cp·ln·install의 마지막 인자, sed -i, dd of=.
+pub fn outside_writes(cmd: &str, cwd: &str, root: &str) -> Vec<String> {
+    let win = cfg!(windows);
+    let home = home_dir();
+    let mut cur = cwd.to_string();
+    let mut out = Vec::new();
+    for seg in expand_segments(cmd, 0) {
+        let (words, redirs) = split_redirects(seg);
+        let i = cmd_start(&words);
+        let name = words.get(i).map(|w| base_name(w)).unwrap_or_default();
+        let mut targets = redirs;
+        if name == "cd" || name == "pushd" {
+            let arg = words.iter().skip(i + 1).find(|a| !a.starts_with('-')).cloned().unwrap_or_else(|| "~".into());
+            if arg == "-" || arg.contains(['$', '`']) && !arg.starts_with("$HOME") {
+                continue;
+            }
+            let p = expand_home(&arg, &home);
+            cur = if is_abs_str(&p, win) { p } else { format!("{cur}/{p}") };
+            continue;
+        }
+        targets.extend(seg_targets(&words, true));
+        for t in targets {
+            if t.is_empty() || t.starts_with("/dev/") || t.starts_with('&') {
+                continue;
+            }
+            let mut p = expand_home(&t, &home);
+            if p.contains(['$', '`']) {
+                continue;
+            }
+            // 글롭은 그 앞의 폴더까지만 본다
+            if let Some(g) = p.find(['*', '?', '[', '{']) {
+                p = match p[..g].rfind('/') {
+                    Some(k) => p[..=k].to_string(),
+                    None => ".".to_string(),
+                };
+            }
+            let abs = if is_abs_str(&p, win) { p } else { format!("{cur}/{p}") };
+            if !crate::safety::inside_workspace(root, &abs) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+fn expand_home(t: &str, home: &str) -> String {
+    for pre in ["~", "$HOME", "${HOME}"] {
+        if let Some(r) = t.strip_prefix(pre) {
+            if r.is_empty() || r.starts_with('/') {
+                return format!("{home}{r}");
+            }
+        }
+    }
+    t.to_string()
 }
 
 /// 셸 명령이 쓰거나 지울 파일을 실행 전에 보관한다 (리다이렉트, rm, mv, cp, tee, sed -i, truncate).
@@ -91,61 +268,63 @@ fn backup_tree(root: &std::path::Path, rel: &str, depth: usize) {
     }
 }
 
-/// 셸 명령에서 쓰기·삭제 대상 경로를 뽑는다.
+/// 셸 명령에서 쓰기·삭제 대상 경로를 뽑는다 (보관용).
 pub fn bash_write_targets(cmd: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for seg in split_commands(cmd) {
-        let mut words: Vec<String> = Vec::new();
-        let mut it = seg.into_iter().peekable();
-        while let Some(w) = it.next() {
-            // 리다이렉트: > f, >> f, >f, 1>f, &>f (2>&1, /dev/null 제외)
-            let redirect = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
-            if let Some(rest) = redirect.strip_prefix(">>").or_else(|| redirect.strip_prefix(">|")).or_else(|| redirect.strip_prefix('>')) {
-                let target = if rest.is_empty() { it.next().unwrap_or_default() } else { rest.to_string() };
-                if !target.starts_with('&') && !target.is_empty() && target != "/dev/null" {
-                    out.push(target);
-                }
-                continue;
-            }
-            words.push(w);
-        }
-        // 래퍼와 환경 변수 대입을 건너뛴다
-        let mut i = 0;
-        while i < words.len() && (["sudo", "command", "nohup", "env", "time"].contains(&words[i].as_str()) || words[i].contains('=') && !words[i].starts_with('-')) {
-            i += 1;
-        }
-        let Some(name) = words.get(i).map(|w| w.rsplit('/').next().unwrap_or(w).to_string()) else { continue };
-        let args: Vec<&String> = words[i + 1..].iter().collect();
-        // 일반 인자 (-e 다음의 스크립트는 빼고)
-        let mut plain: Vec<String> = Vec::new();
-        let mut skip_next = false;
-        for a in &args {
-            if skip_next {
-                skip_next = false;
-                continue;
-            }
-            if *a == "-e" || *a == "--expression" {
-                skip_next = true;
-            } else if !a.starts_with('-') {
-                plain.push(a.to_string());
-            }
-        }
-        match name.as_str() {
-            "rm" | "unlink" | "truncate" | "shred" | "tee" | "mv" => out.extend(plain),
-            "cp" | "install" | "ln" => out.extend(plain.last().cloned()),
-            // -i, -i.bak, -0pi 처럼 묶인 짧은 옵션 안의 i
-            "sed" | "perl" if args.iter().any(|a| *a == "--in-place" || a.starts_with('-') && !a.starts_with("--") && a.contains('i')) => {
-                // -e 가 없으면 첫 일반 인자가 스크립트다
-                let has_e = args.iter().any(|a| *a == "-e" || *a == "--expression" || a.starts_with('-') && !a.starts_with("--") && a.ends_with('e'));
-                out.extend(plain.into_iter().skip(if has_e { 0 } else { 1 }));
-            }
-            "dd" => out.extend(args.iter().filter_map(|a| a.strip_prefix("of=").map(str::to_string))),
-            _ => {}
-        }
+    for seg in expand_segments(cmd, 0) {
+        let (words, redirs) = split_redirects(seg);
+        out.extend(redirs);
+        out.extend(seg_targets(&words, false));
     }
     out.retain(|p| !p.is_empty() && !p.contains(['$', '*', '?', '`']) && !p.starts_with("/dev/"));
     out.sort();
     out.dedup();
+    out
+}
+
+/// 한 명령(리다이렉트 뺀 단어)이 쓰거나 지우는 인자. block이면 막을지 판단하는 데 쓰므로 mkdir·touch·rmdir·cp -t도 본다.
+fn seg_targets(words: &[String], block: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let i = cmd_start(words);
+    let Some(name) = words.get(i).map(|w| base_name(w)) else { return out };
+    let args: Vec<&String> = words[i + 1..].iter().collect();
+    // 일반 인자 (-e 다음의 스크립트는 빼고)
+    let mut plain: Vec<String> = Vec::new();
+    let mut skip_next = false;
+    for a in &args {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if *a == "-e" || *a == "--expression" {
+            skip_next = true;
+        } else if !a.starts_with('-') {
+            plain.push(a.to_string());
+        }
+    }
+    let dir_opt = || -> Option<String> {
+        let p = args.iter().position(|a| **a == "-t" || **a == "--target-directory");
+        match p {
+            Some(k) => args.get(k + 1).map(|a| a.to_string()),
+            None => args.iter().find_map(|a| a.strip_prefix("--target-directory=").map(str::to_string)),
+        }
+    };
+    match name.as_str() {
+        "rm" | "unlink" | "truncate" | "shred" | "tee" | "mv" => out.extend(plain),
+        "mkdir" | "touch" | "rmdir" if block => out.extend(plain),
+        "cp" | "install" | "ln" => match if block { dir_opt() } else { None } {
+            Some(d) => out.push(d),
+            None => out.extend(plain.last().cloned()),
+        },
+        // -i, -i.bak, -0pi 처럼 묶인 짧은 옵션 안의 i
+        "sed" | "perl" if args.iter().any(|a| *a == "--in-place" || a.starts_with('-') && !a.starts_with("--") && a.contains('i')) => {
+            // -e 가 없으면 첫 일반 인자가 스크립트다
+            let has_e = args.iter().any(|a| *a == "-e" || *a == "--expression" || a.starts_with('-') && !a.starts_with("--") && a.ends_with('e'));
+            out.extend(plain.into_iter().skip(if has_e { 0 } else { 1 }));
+        }
+        "dd" => out.extend(args.iter().filter_map(|a| a.strip_prefix("of=").map(str::to_string))),
+        _ => {}
+    }
     out
 }
 
@@ -174,12 +353,16 @@ fn split_commands(cmd: &str) -> Vec<Vec<String>> {
                     cur.push(n);
                 }
             }
-            (None, ';' | '\n' | '|' | '(' | ')') => {
+            (None, ';' | '\n' | '|' | '(' | ')' | '`') => {
                 flush_word(&mut cur, &mut words);
                 segs.push(std::mem::take(&mut words));
             }
             (None, '&') if chars.peek() == Some(&'&') => {
                 chars.next();
+                flush_word(&mut cur, &mut words);
+                segs.push(std::mem::take(&mut words));
+            }
+            (None, '&') if chars.peek() != Some(&'>') => {
                 flush_word(&mut cur, &mut words);
                 segs.push(std::mem::take(&mut words));
             }
@@ -226,6 +409,31 @@ mod tests {
         assert!(t("rm -rf $DIR/*").is_empty());
         assert_eq!(t("perl -0pi -e 's/a/b/' '원고/1화.md'"), vec!["원고/1화.md"]);
         assert_eq!(t("sed -i.bak -e 's/a/b/' x.md"), vec!["x.md"]);
+    }
+
+    #[test]
+    fn git_global_options_and_shell_forms() {
+        use super::normalized_git as n;
+        assert_eq!(n("git -C . push -f"), "git push -f");
+        assert_eq!(n("git -c x=y push --force origin main"), "git push --force origin main");
+        assert_eq!(n("git --git-dir=.git --no-pager push -fu origin"), "git push -f origin");
+        assert_eq!(n("echo a; (git -C sub push --force-with-lease) && ls"), "git push --force-with-lease");
+        assert_eq!(n("bash -c 'git -C x push -f'"), "git push -f");
+        assert_eq!(n("git commit -m 'git push -f'"), "git commit -m _");
+        assert_eq!(n("ls | /usr/bin/git --git-dir x push origin +main"), "git push origin +main");
+        assert_eq!(n("git -C sub status"), "git status");
+    }
+
+    #[test]
+    fn outside_writes_detected() {
+        use super::outside_writes as o;
+        let (cwd, root) = ("/p", "/p");
+        for c in ["echo x > ../x", "echo x >> /etc/x", "cat a | tee ../x", "cp a /etc/b", "mv a ../b", "mv ../a .", "rm ../x", "rm -rf /var/x", "touch ~/x", "mkdir -p /home/u/d", "cd .. && echo x > y", "cd /etc; touch y", "bash -c 'echo x > ../x'", "rm ../*.txt", "echo $(echo x > /etc/q)", "cp -t /etc a b"] {
+            assert!(!o(c, cwd, root).is_empty(), "{c}");
+        }
+        for c in ["echo hi > out.txt", "cp a b", "mv a b", "rm -rf build", "echo x > /tmp/x", "echo x > /dev/null 2>&1", "cat a | tee log.txt", "cd sub && echo x > y", "echo $HOME > a.txt", "rm $DIR/x", "git -C sub status", "ls ..", "cp ../a b", "echo x > /p/z", "sed -i s/a/b/ x.md"] {
+            assert!(o(c, cwd, root).is_empty(), "{c}: {:?}", o(c, cwd, root));
+        }
     }
 
     #[test]

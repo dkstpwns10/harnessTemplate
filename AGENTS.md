@@ -22,7 +22,7 @@
 9. **기존 것 먼저**: 새 코드 전에 기존 abstraction을 먼저 조사한다.
 10. **사용자 작업물 보호**: 사용자의 기존 작업물과 미커밋 변경을 덮어쓰거나 되돌리지 않는다. commit/push처럼 바깥에 남는 행동은 사용자 승인 후에만.
 11. **되돌리기**: AI가 파일을 고치기 전 원본은 하네스가 자동 보관한다. 사용자가 되돌려 달라고 하면 `.harness/restore --list`로 목록을 보여 주고, 고른 것을 `.harness/restore <번호>`로 되돌린다. 작업 폴더 밖의 파일은 고치지 않는다.
-12. **비밀 정보**: `.env`, key, token은 읽어서 출력·기록·커밋하지 않는다. 필요한 값은 존재 여부와 이름만 다룬다.
+12. **비밀 정보**: `.env`, key, token은 읽어서 출력·기록·커밋하지 않는다. 필요한 값은 존재 여부와 이름만 다룬다. (Claude Code 권한 규칙은 `!` 예외를 못 써서 `.env.example`도 `.env.*`에 걸려 읽을 수 없다 — 필요하면 사용자에게 내용을 붙여 달라고 한다.)
 13. **하네스 파일은 자동 수정하지 않는다.** Hook이나 규칙이 행동을 차단하면 우회하지 말고 이유를 사용자에게 전달한다.
 14. **반복되는 문제는 기록한다**: 사용자가 같은 교정을 다시 하거나 같은 실수·우회가 반복되면 (1) [docs/improvements.md](docs/improvements.md)에 한 줄을 먼저 추가하고(날짜, 유형, 몇 번째인지, 제안), (2) 프로젝트 규칙으로 막을 수 있으면 `.harness/project/project.md`의 "프로젝트 고유 규칙"에 추가하고, (3) 하네스 파일이나 Hook 변경이 필요하면 제안만 한다. 제안 전에 [.harness/out-of-scope/](.harness/out-of-scope/README.md)에 이미 거절된 개념인지 확인한다.
 15. **막히면 멈춘다**: [escalation](.harness/workflows/escalation.md)의 중단 조건에 해당하면 계속 시도하지 말고 보고한다.
@@ -63,7 +63,7 @@ Skill은 [Agent Skills](https://agentskills.io) 형식이다. CLI가 설명을 �
 | 지식 | `kotlin` | Kotlin 코드 (프로젝트에서 사용 시) |
 | 개선 | `retro` | 사용자가 회고를 요청할 때 — 세션 기록에서 하네스·저장소 개선 후보를 찾는다 |
 | 설정 | `harness-start` | 하네스를 처음 설정할 때 — 일, 결과물, 지킬 것, 완료 확인 방법을 묻고 프로젝트 규칙 초안을 만든다 |
-| 설정 | `harness-flow` `harness-tidy` | 반복 업무를 단계 흐름으로 짤 때 / 기존 폴더를 정리할 때 |
+| 설정 | `harness-flow` `harness-tidy` `harness-skill` | 반복 업무를 단계 흐름으로 짤 때 / 기존 폴더를 정리할 때 / 이 일에 맞는 스킬을 직접 만들 때 (인터뷰·웹 조사) |
 | 설정 | `harness-init` | 개발 프로젝트 도입 시 1회 — 검증 명령, baseline, codemap |
 
 원본은 `.harness/skills/`(템플릿)와 `.harness/project/skills/`(프로젝트 전용)이다. `.claude/skills/`와 `.agents/skills/`는 `harness generate`가 만든 복사본이므로 직접 고치지 않는다.
