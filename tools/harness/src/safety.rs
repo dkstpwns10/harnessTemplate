@@ -171,7 +171,19 @@ pub fn backup_many(root: &Path, rels: &[String]) -> usize {
 
 // ---------------------------------------------------------------- checkpoint (CLI·도구와 무관한 보관)
 
-const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", ".harness/state", ".harness/bin", ".venv", "__pycache__"];
+// .harness/text 는 원본에서 다시 만들 수 있는 글이라 보관하지 않는다 (_보관 은 이미 보관한 처음 파일)
+const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", ".harness/state", ".harness/bin", ".harness/text", "_보관", ".venv", "__pycache__"];
+
+fn skipped(rel: &str) -> bool {
+    SKIP_DIRS.iter().any(|d| rel.starts_with(&format!("{d}/")))
+}
+
+/// 보관 색인 번호의 보관 파일 (그 시점에 파일이 없었으면 None)
+pub fn stored_path(root: &Path, i: usize) -> Option<PathBuf> {
+    let es = read_index(root);
+    let e = es.get(i)?;
+    (e.stored != "-").then(|| root.join(DIR).join(&e.stored))
+}
 const CHECKPOINT_MAX_FILES: usize = 3000;
 const CHECKPOINT_MAX_BYTES: u64 = 300 * 1024 * 1024;
 
@@ -249,6 +261,9 @@ pub fn turn_diff(root: &Path, since: i64) -> Vec<Change> {
     }
     let mut out = Vec::new();
     for (rel, i) in &before {
+        if skipped(rel) {
+            continue;
+        }
         let e = &es[*i];
         let p = root.join(rel);
         let cur = fs::read(&p).ok().map(|b| cksum(&b).to_string());

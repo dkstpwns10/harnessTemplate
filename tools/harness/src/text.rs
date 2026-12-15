@@ -30,7 +30,12 @@ const MIN_IMAGE: u64 = 10 * 1024;
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_ROWS: usize = 2000;
 const MAX_DOCS: usize = 5000;
-const SKIP_DIRS: &[&str] = &["node_modules", "target", "__pycache__", "venv", "dist", "build"];
+const SKIP_DIRS: &[&str] = &["node_modules", "target", "__pycache__", "venv", "dist", "build", KEEP_DIR];
+/// 처음 파일 보관 폴더 (사용자에게 보이는 곳, N6)
+pub const KEEP_DIR: &str = "_보관";
+const KEEP_FIRST: &str = "_보관/처음";
+/// 한 대화 안에서 쌓는 글 버전 수 (넘으면 처음 것을 남기고 오래된 것부터 지운다)
+const MAX_VERSIONS: u32 = 20;
 
 /// 코드로 바꿀 수 있는 문서 종류
 pub fn convertible(rel: &str) -> bool {
@@ -52,6 +57,45 @@ fn pages_path(rel: &str) -> String {
 
 fn img_dir(rel: &str) -> String {
     format!("{DIR}/{rel}.img")
+}
+
+fn ver_dir(rel: &str) -> String {
+    format!("{DIR}/{rel}.v")
+}
+
+fn versions(root: &Path, rel: &str) -> Vec<u32> {
+    let mut v: Vec<u32> = fs::read_dir(root.join(ver_dir(rel))).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_string_lossy().strip_suffix(".txt").and_then(|n| n.parse().ok())).collect();
+    v.sort();
+    v
+}
+
+/// 원본이 바뀌어 글을 새로 만들기 직전: 지금 글을 다음 버전으로 남긴다 (1 = 처음)
+fn push_version(root: &Path, rel: &str) {
+    let tp = root.join(text_path(rel));
+    if !tp.is_file() {
+        return;
+    }
+    let vs = versions(root, rel);
+    let dir = root.join(ver_dir(rel));
+    let _ = fs::create_dir_all(&dir);
+    let next = vs.last().copied().unwrap_or(0) + 1;
+    let _ = fs::rename(&tp, dir.join(format!("{next}.txt")));
+    // 너무 많으면 처음(1)은 두고 오래된 것부터
+    let mut vs = versions(root, rel);
+    while vs.len() as u32 > MAX_VERSIONS {
+        let _ = fs::remove_file(dir.join(format!("{}.txt", vs[1])));
+        vs.remove(1);
+    }
+}
+
+/// 대화가 새로 시작되면 중간 버전을 지운다: 처음(1)과 지금 글만 남는다
+pub fn tidy_versions(root: &Path) {
+    for rel in read_index(root).keys() {
+        let vs = versions(root, rel);
+        for n in vs.iter().skip(1) {
+            let _ = fs::remove_file(root.join(ver_dir(rel)).join(format!("{n}.txt")));
+        }
+    }
 }
 
 fn ext(p: &str) -> String {
@@ -698,13 +742,24 @@ pub fn ensure(root: &Path, rel: &str, idx: &mut BTreeMap<String, Entry>, ocr: Oc
 
 fn write_conv(root: &Path, rel: &str, (size, mtime): (u64, u64), c: &Conv, idx: &mut BTreeMap<String, Entry>) -> Option<Entry> {
     let tp = root.join(text_path(rel));
+    // 원본이 바뀌었으면(고쳐졌으면) 지금 글을 버전으로 남긴다 — 고칠 때 앞 버전과 견줄 수 있게
+    if idx.get(rel).map(|e| (e.size, e.mtime) != (size, mtime)).unwrap_or(false) {
+        push_version(root, rel);
+    }
     if c.state == "ok" || c.state == "part" {
         let _ = fs::create_dir_all(tp.parent().unwrap());
-        let body = if c.headed {
+        let mut body = if c.headed {
             c.text.clone()
         } else {
             format!("<!-- 원본: {rel} · harness text 가 코드로 바꾼 글 (표는 탭·|로 구분, 모양·그림은 빠짐). 숫자·표를 결과물에 옮길 때는 원본을 확인한다. -->\n{}", c.text)
         };
+        let vs = versions(root, rel);
+        if let Some(last) = vs.last() {
+            let which = if *last == 1 { "1.txt = 처음".to_string() } else { format!("1.txt = 처음, {last}.txt = 바로 앞") };
+            let note = format!("<!-- 고치기 전 글: {}/ ({which}) -->\n", ver_dir(rel));
+            let at = body.find('\n').map(|i| i + 1).unwrap_or(0);
+            body.insert_str(at, &note);
+        }
         let _ = fs::write(&tp, body);
     } else {
         let _ = fs::remove_file(&tp);
@@ -787,6 +842,7 @@ pub fn sync_with(root: &Path, ocr_secs: u64) -> SyncReport {
         let _ = fs::remove_file(root.join(text_path(&k)));
         let _ = fs::remove_file(root.join(pages_path(&k)));
         let _ = fs::remove_dir_all(root.join(img_dir(&k)));
+        let _ = fs::remove_dir_all(root.join(ver_dir(&k)));
         idx.remove(&k);
     }
     write_index(root, &idx);
@@ -982,6 +1038,56 @@ pub fn fill(root: &Path, rel: &str, got: &serde_json::Value) -> Result<Entry, St
     Ok(e)
 }
 
+/// 처음 파일로 보관할 문서 종류 (그림은 빼고 문서만)
+fn keepable(rel: &str) -> bool {
+    matches!(ext(rel).as_str(), "pdf" | "xlsx" | "xlsm" | "xls" | "docx" | "doc" | "hwpx" | "hwp" | "pptx" | "ppt")
+}
+
+/// since 이후 고쳐진 문서의 "처음 파일"을 `_보관/처음/<경로>`에 둔다 (이미 있으면 그대로 — 처음 것을 지킨다).
+/// 처음 파일은 고치기 직전 자동 보관본에서 꺼낸다. 돌려주는 값: 새로 보관한 경로
+pub fn keep_firsts(root: &Path, since: i64) -> Vec<String> {
+    let mut out = vec![];
+    for c in crate::safety::turn_diff(root, since) {
+        if c.kind != "modified" || !keepable(&c.rel) || c.rel.starts_with(&format!("{KEEP_DIR}/")) {
+            continue;
+        }
+        let dest_rel = format!("{KEEP_FIRST}/{}", c.rel);
+        let dest = root.join(&dest_rel);
+        if dest.exists() {
+            continue;
+        }
+        let Some(src) = c.entry.and_then(|i| crate::safety::stored_path(root, i)) else { continue };
+        let _ = fs::create_dir_all(dest.parent().unwrap());
+        if fs::copy(&src, &dest).is_ok() {
+            out.push(dest_rel);
+        }
+    }
+    out
+}
+
+/// 보관한 처음 파일을 지운다: 지우기 전에 되돌리기 보관소에 넣어 두므로 `restore`로 되살릴 수 있다
+pub fn unkeep(root: &Path, rel: &str) -> Result<(), String> {
+    let rel = rel.replace('\\', "/");
+    if !rel.starts_with(&format!("{KEEP_FIRST}/")) || rel.contains("..") {
+        return Err("보관 폴더의 파일만 지울 수 있어요".into());
+    }
+    let p = root.join(&rel);
+    if !p.is_file() {
+        return Ok(());
+    }
+    crate::safety::backup(root, &rel);
+    fs::remove_file(&p).map_err(|e| e.to_string())?;
+    // 빈 폴더 정리 (_보관 까지)
+    let mut d = p.parent().map(Path::to_path_buf);
+    while let Some(dir) = d {
+        if dir == root.join(KEEP_DIR).parent().unwrap_or(root) || fs::remove_dir(&dir).is_err() {
+            break;
+        }
+        d = dir.parent().map(Path::to_path_buf);
+    }
+    Ok(())
+}
+
 /// 세션이 시작되면 "한 번 열어 본 원본" 기록을 비운다
 pub fn reset_opened(root: &Path) {
     let _ = fs::remove_file(root.join(OPENED));
@@ -1017,6 +1123,32 @@ pub fn run(args: &[String]) -> i32 {
             }
             0
         }
+        Some("keep") => {
+            let since = args.iter().position(|a| a == "--since").and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<i64>().ok());
+            let Some(since) = since else {
+                eprintln!("usage: harness text keep --since <유닉스 초> [--json]");
+                return 2;
+            };
+            let v = keep_firsts(&root, since);
+            if json {
+                println!("{}", serde_json::json!(v));
+            } else if v.is_empty() {
+                println!("HARNESS TEXT: 새로 보관한 처음 파일 없음");
+            } else {
+                println!("HARNESS TEXT: 처음 파일 {}개를 {KEEP_FIRST}/ 에 보관함", v.len());
+            }
+            0
+        }
+        Some("unkeep") => {
+            let mut code = 0;
+            for rel in args.iter().skip(1).filter(|a| !a.starts_with("--")) {
+                if let Err(m) = unkeep(&root, rel) {
+                    eprintln!("HARNESS TEXT: {m}: {rel}");
+                    code = 1;
+                }
+            }
+            code
+        }
         Some("fill") => {
             let (Some(rel), Some(f)) = (args.get(1), args.get(2)) else {
                 eprintln!("usage: harness text fill <원본 경로> <json 파일: {{\"3\": \"글\"}}>");
@@ -1046,7 +1178,7 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         _ => {
-            eprintln!("usage: harness text <sync|peek [--max N] [--chars N]|todo [--all] [--max N]|fill <원본> <json>> [--json]");
+            eprintln!("usage: harness text <sync|peek [--max N] [--chars N]|todo [--all] [--max N]|fill <원본> <json>|keep --since <초>|unkeep <보관 경로>...> [--json]");
             2
         }
     }
@@ -1080,6 +1212,55 @@ mod tests {
         let (t, rows) = sheet_text(r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2"><v>45640</v></c><c r="C2"><v>1200</v></c></row><row r="3"><c r="B3" t="s"><v>3</v></c><c r="D3" t="inlineStr"><is><t>메모</t></is></c><c r="E3" t="b"><v>1</v></c></row></sheetData></worksheet>"#, &ss);
         assert_eq!(rows, 3);
         assert_eq!(t, "날짜\t거래처\t금액\n45640\t\t1200\n\t한빛 & 누리\t\t메모\tTRUE\n");
+    }
+
+    fn docx(path: &Path, text: &str) {
+        use std::io::Write;
+        let f = fs::File::create(path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        z.start_file("word/document.xml", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        z.write_all(format!(r#"<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"#).as_bytes()).unwrap();
+        z.finish().unwrap();
+    }
+
+    #[test]
+    fn versions_and_first_file_kept() {
+        let d = std::env::temp_dir().join(format!("harness-ver-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(d.join("자료")).unwrap();
+        let f = d.join("자료/계약.docx");
+        docx(&f, "처음 계약서 금액 100");
+        sync(&d);
+        crate::safety::checkpoint(&d, true);
+        let since = crate::util::now_secs();
+        // AI가 고친 것처럼: 내용과 수정 시각이 바뀐다
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        docx(&f, "고친 계약서 금액 120");
+        sync(&d);
+        let cur = fs::read_to_string(d.join(".harness/text/자료/계약.docx.txt")).unwrap();
+        assert!(cur.contains("고친 계약서") && cur.contains(".harness/text/자료/계약.docx.v/ (1.txt = 처음)"), "{cur}");
+        assert!(fs::read_to_string(d.join(".harness/text/자료/계약.docx.v/1.txt")).unwrap().contains("처음 계약서"));
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        docx(&f, "또 고친 계약서 금액 130");
+        sync(&d);
+        assert_eq!(versions(&d, "자료/계약.docx"), vec![1, 2]);
+        // 처음 파일 보관: 고치기 전 보관본을 _보관/처음/ 에, 두 번째에는 그대로
+        assert_eq!(keep_firsts(&d, since), vec!["_보관/처음/자료/계약.docx".to_string()]);
+        let kept = d.join("_보관/처음/자료/계약.docx");
+        let mut z = zip::ZipArchive::new(fs::File::open(&kept).unwrap()).unwrap();
+        assert!(zip_entry(&mut z, "word/document.xml").unwrap().contains("처음 계약서"));
+        assert!(keep_firsts(&d, since).is_empty());
+        // 보관 폴더는 텍스트로 바꾸지 않는다
+        sync(&d);
+        assert!(!read_index(&d).keys().any(|k| k.starts_with("_보관")));
+        // 새 대화: 처음(1)만 남긴다
+        tidy_versions(&d);
+        assert_eq!(versions(&d, "자료/계약.docx"), vec![1]);
+        // 지우기: 되돌리기 보관소에 넣고 지운다, 보관 폴더 밖은 못 지운다
+        assert!(unkeep(&d, "자료/계약.docx").is_err());
+        unkeep(&d, "_보관/처음/자료/계약.docx").unwrap();
+        assert!(!kept.exists() && !d.join("_보관").exists());
+        assert!(fs::read_to_string(d.join(".harness/state/backup/index.tsv")).unwrap().contains("_보관/처음/자료/계약.docx"));
+        let _ = fs::remove_dir_all(d);
     }
 
     #[test]

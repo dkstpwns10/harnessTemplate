@@ -22,6 +22,10 @@ pub fn start() -> i32 {
     }
     checkpoint_if_on();
     crate::text::reset_opened(std::path::Path::new("."));
+    // 새 대화 = 새 작업: 고친 문서의 중간 글 버전은 지우고 처음과 지금만 남긴다 (이어 하기·압축은 같은 작업)
+    if source != "resume" && source != "compact" {
+        crate::text::tidy_versions(std::path::Path::new("."));
+    }
     let cur = read_lossy(CUR);
 
     if source == "compact" {
