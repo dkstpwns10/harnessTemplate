@@ -211,6 +211,10 @@ pub fn outside_writes(cmd: &str, cwd: &str, root: &str) -> Vec<String> {
                     None => ".".to_string(),
                 };
             }
+            // Windows 셸(Git Bash)의 /tmp 는 사용자 임시 폴더(%TEMP%)를 가리킨다 — 임시 폴더 예외와 같게 본다
+            if win && (p == "/tmp" || p.starts_with("/tmp/")) {
+                continue;
+            }
             let abs = if is_abs_str(&p, win) { p } else { format!("{cur}/{p}") };
             if !crate::safety::inside_workspace(root, &abs) {
                 out.push(t);
