@@ -3,7 +3,7 @@
 //!
 //! - `harness text sync [--json]`: 폴더 전체에서 새로 생기거나 바뀐 문서만 바꾼다 (앱이 폴더를 열 때 등).
 //! - `harness text peek [--max N] [--chars N] [--json]`: 문서 몇 개의 앞부분 (파일 이름 없이 — 첫 규칙 만들기용).
-//! - `harness hook guard-read`: AI가 원본 문서를 열려 하면 그 파일만 바로 바꾸고 텍스트 경로를 알려 준다.
+//! - `harness hook guard-read`: AI가 원본 문서를 열려 하면 그 파일만 바로 바꾸고, 읽기 대상을 텍스트로 바꿔치기한다.
 //!   같은 세션에서 같은 파일을 한 번 더 열면 원본을 연다 (숫자·표를 옮겨 적거나 모양이 필요할 때).
 //!
 //! 목록: `.harness/text/index.tsv` — 경로, 크기, 수정 시각, 방법, 상태(ok·empty·fail·big), 글자 수.
@@ -237,6 +237,7 @@ fn col_index(r: &str) -> usize {
 }
 
 /// 엑셀 시트 하나 → 줄마다 칸을 탭으로. 빈 칸 자리는 지킨다. MAX_ROWS 줄까지.
+#[cfg(test)]
 pub fn sheet_text(xml: &str, ss: &[String]) -> (String, usize) {
     sheet_text_with(xml, ss, &[])
 }
@@ -551,8 +552,10 @@ pub fn peek(root: &Path, max: usize, chars: usize) -> Vec<(String, String)> {
 
 // ---------------------------------------------------------------- hook: 원본 대신 텍스트
 
-/// Claude Read 의 대상이 바꿀 수 있는 문서면: 텍스트를 만들고(필요하면) 첫 시도는 막으며 텍스트 경로를 알려 준다.
-/// 같은 세션에서 같은 파일을 다시 열면 연다. 글자가 없거나 바꾸지 못한 문서는 원본을 연다.
+/// Claude Read 의 대상이 바꿀 수 있는 문서면: 텍스트를 만들고(필요하면) 읽기 대상을 그 텍스트로 바꿔치기한다.
+/// 막고 돌려보내면 AI가 한 번 더 왕복해(대화 전체를 다시 읽어) 작은 문서에서는 오히려 비싸다 — 그래서 입력만 바꾼다.
+/// 텍스트 첫 줄이 원본 경로와 "숫자·표는 원본 확인"을 알려 준다. 같은 세션에서 같은 파일을 다시 열면 원본을 연다.
+/// 글자가 없거나 바꾸지 못한 문서는 원본을 연다.
 pub fn guard_read() -> i32 {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
@@ -580,12 +583,21 @@ pub fn guard_read() -> i32 {
     }
     let _ = fs::create_dir_all(opened_p.parent().unwrap());
     let _ = fs::write(&opened_p, format!("{opened}{rel}\n"));
-    eprintln!(
-        "이 문서는 코드로 바꿔 둔 텍스트가 있다 (사용량 절약): `{}` ({}자). 먼저 그것을 읽는다. 숫자·표를 결과물에 옮기거나 원본의 모양·그림이 꼭 필요하면 같은 파일을 한 번 더 열면 원본이 열린다.",
-        text_path(&rel),
-        e.chars
-    );
-    2
+    println!("{}", redirect_json(&root_p.join(text_path(&rel)).to_string_lossy()));
+    0
+}
+
+/// PreToolUse 출력: 읽기 대상을 텍스트 파일로 바꾼다 (Claude Code hookSpecificOutput.updatedInput)
+pub fn redirect_json(text_abs: &str) -> String {
+    serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "permissionDecisionReason": "원본 문서 대신 코드로 바꿔 둔 텍스트를 읽는다 (사용량 절약). 원본이 꼭 필요하면 같은 파일을 한 번 더 연다.",
+            "updatedInput": { "file_path": text_abs }
+        }
+    })
+    .to_string()
 }
 
 /// 세션이 시작되면 "한 번 열어 본 원본" 기록을 비운다
@@ -653,6 +665,14 @@ mod tests {
         let (t, rows) = sheet_text(r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2"><v>45640</v></c><c r="C2"><v>1200</v></c></row><row r="3"><c r="B3" t="s"><v>3</v></c><c r="D3" t="inlineStr"><is><t>메모</t></is></c><c r="E3" t="b"><v>1</v></c></row></sheetData></worksheet>"#, &ss);
         assert_eq!(rows, 3);
         assert_eq!(t, "날짜\t거래처\t금액\n45640\t\t1200\n\t한빛 & 누리\t\t메모\tTRUE\n");
+    }
+
+    #[test]
+    fn redirect_output_shape() {
+        let v: serde_json::Value = serde_json::from_str(&redirect_json("/p/.harness/text/a.pdf.txt")).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "allow");
+        assert_eq!(v["hookSpecificOutput"]["updatedInput"]["file_path"], "/p/.harness/text/a.pdf.txt");
     }
 
     #[test]
