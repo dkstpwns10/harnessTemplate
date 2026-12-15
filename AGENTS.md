@@ -13,14 +13,14 @@
    - 대화 전체를 넘기지 않고 **작업 지시서**만 넘긴다 ([brief](.harness/templates/brief.md): 목표, 완료 기준, 대상 파일, 지킬 규칙의 경로, 하지 말 것, 보고 형식). 지시서는 `.harness/state/briefs/<slug>.md`에 남기고 그 경로를 넘긴다.
    - 완료 판정은 작업자의 설명이 아니라 **결과물**(바뀐 파일, 검증 출력)을 메인 세션이 직접 확인해서 한다. 검토는 바뀐 부분·검증 출력·몇 군데 표본 대조로 하고, 작업자가 읽은 자료 전체를 다시 읽지 않는다 (다시 읽으면 맡긴 의미가 없다). 고칠 점이 있으면 지시서를 고쳐 다시 맡긴다.
    - LIGHT 작업과 몇 번의 읽기로 끝나는 일은 메인 세션이 바로 한다. 같은 파일을 고치는 작업은 동시에 맡기지 않는다.
-3. **결정은 사용자 몫**: 요구사항, trade-off, 정책, 최종 승인을 AI가 임의로 확정하지 않는다. 항상 `Confirmed / Assumption / Recommendation / Open Question`을 구분해서 말한다.
+3. **결정은 사용자 몫**: 요구사항, 정책, 최종 승인을 AI가 임의로 확정하지 않는다. 짐작으로 채운 것은 짐작이라고 밝힌다.
 4. **Final PRD 전 구현 금지** (STANDARD 이상에서 요구사항이 불명확할 때). LIGHT는 PRD 없이 진행한다.
 5. **완료는 근거로 판정**한다. "완료했습니다"는 근거가 아니다. 완료 판정은 `task-done` skill로 한다.
 6. **검증은 실행 결과로**: 검증은 항상 `.harness/verify`로 실행한다 (`testing` skill). **검증 결과(PASS 등)를 사용자에게 말하기 직전에는 매번 `.harness/verify status`를 실행해** `EVIDENCE: FRESH`인지 확인한다 — 검증 뒤에 누구든(사용자 포함) 코드를 바꿨으면 STALE이고, 그 결과는 근거가 아니다. 모듈이 여럿이면 구현 중에는 변경한 모듈을 범위로 넘긴다 (`.harness/verify quick <scope>`, 범위 값은 `.harness/project/verify.conf`).
-7. **실패는 조사 대상**이다. 추측으로 고치지 않는다. 아래 "금지된 대응"을 쓰지 않는다 ([bugfix](.harness/workflows/bugfix.md)).
-8. **범위 준수**: 요청과 무관한 파일을 수정하지 않는다.
+7. **짧게 답한다** (사용량 절약): 끝나면 한 일과 결과만 몇 줄로 알린다. 바뀐 파일 목록과 과정은 되풀이하지 않는다. 같은 파일을 다시 읽지 않고, 필요한 부분만 읽는다.
+8. **실패는 조사 대상**이다. 추측으로 고치지 않는다. 아래 "금지된 대응"을 쓰지 않는다 ([bugfix](.harness/workflows/bugfix.md)).
 9. **기존 것 먼저**: 새 코드 전에 기존 abstraction을 먼저 조사한다.
-10. **사용자 작업물 보호**: 사용자의 기존 작업물과 미커밋 변경을 덮어쓰거나 되돌리지 않는다. commit/push처럼 바깥에 남는 행동은 사용자 승인 후에만.
+10. **범위 준수·작업물 보호**: 요청과 무관한 파일을 고치지 않는다. 사용자의 기존 작업물과 미커밋 변경을 덮어쓰거나 되돌리지 않는다. commit/push처럼 바깥에 남는 행동은 사용자 승인 후에만.
 11. **되돌리기**: AI가 파일을 고치기 전 원본은 하네스가 자동 보관한다. 사용자가 되돌려 달라고 하면 `.harness/restore --list`로 목록을 보여 주고, 고른 것을 `.harness/restore <번호>`로 되돌린다. 작업 폴더 밖의 파일은 고치지 않는다.
 12. **비밀 정보**: `.env`, key, token은 읽어서 출력·기록·커밋하지 않는다. 필요한 값은 존재 여부와 이름만 다룬다. (Claude Code 권한 규칙은 `!` 예외를 못 써서 `.env.example`도 `.env.*`에 걸려 읽을 수 없다 — 필요하면 사용자에게 내용을 붙여 달라고 한다.)
 13. **하네스 파일은 자동 수정하지 않는다.** Hook이나 규칙이 행동을 차단하면 우회하지 말고 이유를 사용자에게 전달한다.
@@ -44,8 +44,8 @@ timeout 증가 · retry 증가 · assertion 완화 · 테스트 삭제/skip · �
 | 코드 수정 없이 조사 | [investigation](.harness/workflows/investigation.md) |
 | 중단·에스컬레이션·완료 판정 | [escalation](.harness/workflows/escalation.md) |
 | 코드를 조사·수정하기 전 (구조, 재사용할 것, 함정) | [codemap](.harness/project/codemap.md) |
-| 무엇을 어디에 기록할지, 세션 간 기억 | [memory](.harness/workflows/memory.md) |
 | Role의 책임/제약, Model Tier | [roles](.harness/roles.md), [tiers](.harness/project/tiers.md) |
+| 무엇을 어디에 기록할지, 세션 간 기억 | [memory](.harness/workflows/memory.md) |
 | 전달·보고 형식 | [.harness/templates/](.harness/templates/) |
 
 ## Skill (해당 작업일 때만 읽는다)
@@ -74,12 +74,12 @@ Skill은 [Agent Skills](https://agentskills.io) 형식이다. CLI가 설명을 �
 
 ## 상태와 문서 위치
 
-- 진행 중 작업 상태: `.harness/state/current.md` (개인용, git 제외, 형식은 `.harness/templates/current.md`). 세션 시작 시 있으면 먼저 읽고, 단계가 바뀌거나 멈출 때 갱신한다.
-- 프로젝트 사실은 CLI 자체 메모리가 아니라 저장소 파일에 남긴다.
-- 결정 기록: `docs/decisions.md` (무거운 결정은 `docs/adr/`) · 도메인 용어: `docs/glossary.md` · 하네스 개선 기록: `docs/improvements.md`
+- 진행 중 작업 상태: `.harness/state/current.md` (개인용, git 제외). 세션 시작 시 있으면 먼저 읽고, 단계가 바뀌거나 멈출 때 갱신한다.
+- 프로젝트 사실은 CLI 자체 메모리가 아니라 작업 폴더의 파일에 남긴다.
+- 작업 상태 형식: `.harness/templates/current.md` · 결정 기록: `docs/decisions.md` (무거운 결정은 `docs/adr/`) · 도메인 용어: `docs/glossary.md` · 하네스 개선 기록: `docs/improvements.md`
 - 코드 구조 기억: `.harness/project/codemap.md`. 기록은 힌트다 — 고치기 전에 실제 파일을 확인하고, `MEMORY WARN`이 붙은 기록은 믿지 않는다.
 - PRD: `docs/prd/<slug>.md` · 큰 기능의 티켓: `docs/tickets/<prd-slug>/`
 
 ## 최종 상태 어휘
 
-`DONE` · `BLOCKED` · `NEEDS USER DECISION` — 정의는 [escalation](.harness/workflows/escalation.md).
+`DONE` · `BLOCKED` · `NEEDS USER DECISION` — 정의는 [escalation](.harness/workflows/escalation.md). 결정과 제안을 말할 때는 `Confirmed / Assumption / Recommendation / Open Question`을 구분한다.

@@ -316,14 +316,15 @@ if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
   # 개발 팩을 끄면 개발 규칙·skill·agent·권한이 빠지고 핵심은 남는다
   sed 's/^packs = .*/packs = ["core"]/' "$TMP/def.bak" > .harness/harness.toml
   expect_rc 0 "generate: core만" "$H" generate
-  grep -q "Triage 먼저" AGENTS.md && grep -q "완료는 근거로 판정" AGENTS.md && ok || bad "generate core: 핵심 규칙 유지"
+  grep -q "완료는 근거로 판정" AGENTS.md && grep -q "짧게 답한다" AGENTS.md && ok || bad "generate core: 핵심 규칙 유지"
+  grep -Eq "Triage|Confirmed / Assumption|작업 지시서\*\*만 넘긴다|improvements.md" AGENTS.md && bad "generate core: 개발용 절차(Triage·위임·개선 기록)는 빠짐" || ok
   grep -q "Final PRD" AGENTS.md && bad "generate core: 개발 규칙(PRD)은 빠짐" || ok
   grep -q "금지된 실패 대응" AGENTS.md && bad "generate core: 개발 절(금지된 실패 대응)은 빠짐" || ok
   [ ! -e .claude/agents/reviewer.md ] && [ ! -e .codex/agents/reviewer.toml ] && ok || bad "generate core: 개발 agent 파일 삭제"
   [ ! -d .claude/skills/feature ] && [ -f .claude/skills/task-done/SKILL.md ] && [ -f .agents/skills/task-done/SKILL.md ] && ok || bad "generate core: 개발 skill만 빠짐"
   grep -q 'git reset --hard' .claude/settings.json && bad "generate core: 개발 권한은 빠짐" || ok
   grep -q 'Read(.env)' .claude/settings.json && ok || bad "generate core: 핵심 파일 권한 유지"
-  grep -q '^1\. \*\*Triage' AGENTS.md && grep -Eq '^[0-9]+\. \*\*막히면 멈춘다' AGENTS.md && ok || bad "generate core: 규칙 번호를 다시 매김"
+  grep -q '^1\. \*\*결정은 사용자 몫' AGENTS.md && grep -Eq '^[0-9]+\. \*\*막히면 멈춘다' AGENTS.md && ok || bad "generate core: 규칙 번호를 다시 매김"
   cp "$TMP/def.bak" .harness/harness.toml; "$H" generate >/dev/null
   cmp -s AGENTS.md "$TMP/agents.gen.bak" && [ -f .claude/agents/reviewer.md ] && ok || bad "generate: 팩을 다시 켜면 원래대로"
   # 경로별 규칙 / 조건 규칙 / 필요할 때 읽는 규칙
