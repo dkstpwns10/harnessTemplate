@@ -11,6 +11,7 @@ mod pack;
 mod safety;
 mod session;
 mod sync;
+mod text;
 mod trust;
 mod util;
 mod verify;
@@ -34,7 +35,8 @@ const USAGE: &str = "usage: harness <command> [args]
   undo-turn --since <초>               그 시점 이후 바뀐 파일을 모두 그때 상태로
   pack <list [--json]|add <이름>|remove <이름>>   켜진 팩(core, dev …)을 바꾸고 generate
   flow <list|check> [--json]           반복 업무 흐름 목록 / 점검
-  hook <guard-bash|guard-paths|session-start|prompt-submit>
+  text <sync|peek> [--json]            PDF·엑셀·워드·한글 문서를 텍스트로 (.harness/text/) / 앞부분 보기
+  hook <guard-bash|guard-paths|guard-read|session-start|prompt-submit>
   version";
 
 fn main() {
@@ -58,9 +60,11 @@ fn main() {
         "trust" => trust::run(&rest),
         "pack" => in_root(|| pack::run(&rest)),
         "flow" => in_root(|| flow::run(&rest)),
+        "text" => in_root(|| text::run(&rest)),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),
+            "guard-read" => text::guard_read(),
             "session-start" if gemini => gemini_context("SessionStart", "session-start"),
             "prompt-submit" if gemini => gemini_context("BeforeAgent", "prompt-submit"),
             "session-start" => session::start(),

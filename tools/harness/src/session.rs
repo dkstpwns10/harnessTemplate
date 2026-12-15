@@ -21,6 +21,7 @@ pub fn start() -> i32 {
         return 0;
     }
     checkpoint_if_on();
+    crate::text::reset_opened(std::path::Path::new("."));
     let cur = read_lossy(CUR);
 
     if source == "compact" {

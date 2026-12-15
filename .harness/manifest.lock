@@ -1,5 +1,5 @@
 # 하네스 파일 지문. .harness/manifest --update 가 만든다. 직접 고치지 않는다.
-1744198515	AGENTS.md
+3359491888	AGENTS.md
 2894351924	CLAUDE.md
 1497450777	.claude/agents/architect.md
 4032958148	.claude/agents/debugger.md
@@ -7,7 +7,7 @@
 1545323764	.claude/agents/researcher.md
 3026036509	.claude/agents/reviewer.md
 817311411	.claude/agents/worker.md
-2570146694	.claude/settings.json
+2777275402	.claude/settings.json
 3208502013	.codex/agents/architect.toml
 1389049768	.codex/agents/debugger.toml
 4241851495	.codex/agents/prd-reviewer.toml

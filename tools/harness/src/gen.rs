@@ -386,7 +386,9 @@ fn claude_settings(def: &Def, rs: &[Rule]) -> String {
         "PreToolUse".into(),
         json!([
             {"matcher": "Bash", "hooks": hook("guard-bash.sh")},
-            {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": hook("guard-paths.sh")}
+            {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": hook("guard-paths.sh")},
+            // 원본 문서 대신 코드로 바꾼 텍스트를 읽게 한다 (처음 바꾸는 PDF는 시간이 걸려 넉넉히)
+            {"matcher": "Read", "hooks": [{"type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.harness/hooks/guard-read.sh\"", "timeout": 30}]}
         ]),
     );
     hooks.insert("SessionStart".into(), json!([{"hooks": hook("session-start.sh")}]));

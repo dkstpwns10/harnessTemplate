@@ -18,6 +18,7 @@ const GITIGNORE_LINES: &[&str] = &[
     ".harness/state/*",
     "!.harness/state/.gitkeep",
     ".harness/bin/",
+    ".harness/text/",
     ".claude/settings.local.json",
     "CLAUDE.local.md",
     "AGENTS.override.md",

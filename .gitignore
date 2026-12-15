@@ -1,6 +1,7 @@
 # harness state (개인용)
 .harness/state/*
 !.harness/state/.gitkeep
+.harness/text/
 
 # secrets
 .env
