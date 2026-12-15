@@ -160,9 +160,17 @@ pub fn agents_md(def: &Def, rs: &[Rule]) -> String {
     for r in by("section", "top") {
         o += &format!("{}\n\n", r.body);
     }
-    let rule_list = by("rule", "");
+    let (mine, rule_list): (Vec<&Rule>, Vec<&Rule>) = by("rule", "").into_iter().partition(|r| r.src.starts_with(".harness/project/"));
+    // 사용자가 정한 이 일의 규칙을 맨 앞에 따로 묶는다 (기본 규칙 사이에 섞이면 찾기도 지키기도 어렵다)
+    if !mine.is_empty() {
+        o += "## 이 일의 규칙\n\n";
+        for (i, r) in mine.iter().enumerate() {
+            o += &format!("{}. {}\n", i + 1, indent_list_body(&r.body));
+        }
+        o += "\n";
+    }
     if !rule_list.is_empty() {
-        o += "## 행동 규칙\n\n";
+        o += if mine.is_empty() { "## 행동 규칙\n\n" } else { "## 기본 규칙\n\n" };
         for (i, r) in rule_list.iter().enumerate() {
             o += &format!("{}. {}\n", i + 1, indent_list_body(&r.body));
         }

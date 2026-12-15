@@ -157,9 +157,11 @@ pub fn install(args: &[String]) -> i32 {
     let _ = fs::create_dir_all(dir);
     let imported = import_existing(dir);
     let mut lock = BTreeMap::new();
+    // 개발 팩 없이 설치하면 개발용 자리(PRD 폴더)는 만들지 않는다
+    let dev = o.packs.as_ref().map_or(true, |p| p.iter().any(|x| x == "dev"));
     for (rel, seed, b) in FILES {
         let p = dir.join(rel);
-        if *seed && p.exists() {
+        if *seed && (p.exists() || (!dev && rel.starts_with("docs/prd/"))) {
             continue;
         }
         if let Err(e) = write(&p, b) {
