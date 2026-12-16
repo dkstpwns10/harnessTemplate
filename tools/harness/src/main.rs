@@ -2,6 +2,7 @@
 //! 셸 스크립트(.harness/verify 등)는 이 바이너리를 부르는 얇은 껍데기다.
 //! 출력 문구와 종료 코드는 0.2.0 셸 버전과 같게 유지한다 (selftest가 그대로 확인한다).
 
+mod check;
 mod checks;
 mod flow;
 mod gen;
@@ -37,7 +38,8 @@ const USAGE: &str = "usage: harness <command> [args]
   pack <list [--json]|add <이름>|remove <이름>>   켜진 팩(core, dev …)을 바꾸고 generate
   flow <list|check> [--json]           반복 업무 흐름 목록 / 점검
   text <sync|peek|todo|fill|keep|unkeep> [--json]  문서·스캔·사진을 텍스트로 (.harness/text/, OCR·고친 버전 포함) / 앞부분 / 흐린 쪽 / AI가 옮긴 글 / 처음 파일 보관·지우기
-  hook <guard-bash|guard-paths|guard-read|session-start|prompt-submit>
+  check [--since <초>] [--json] [--no-links] [파일...]  결과물 점검: 합계·날짜·분량·꼭 들어갈 말·쓰면 안 되는 말·링크 (코드로)
+  hook <guard-bash|guard-paths|guard-read|check-stop|session-start|prompt-submit>
   version";
 
 fn main() {
@@ -62,10 +64,12 @@ fn main() {
         "pack" => in_root(|| pack::run(&rest)),
         "flow" => in_root(|| flow::run(&rest)),
         "text" => in_root(|| text::run(&rest)),
+        "check" => in_root(|| check::run(&rest)),
         "hook" => match rest.first().map(String::as_str).unwrap_or("") {
             "guard-bash" => guard::bash(),
             "guard-paths" => guard::paths(),
             "guard-read" => text::guard_read(),
+            "check-stop" => check::stop_hook(),
             "session-start" if gemini => gemini_context("SessionStart", "session-start"),
             "prompt-submit" if gemini => gemini_context("BeforeAgent", "prompt-submit"),
             "session-start" => session::start(),

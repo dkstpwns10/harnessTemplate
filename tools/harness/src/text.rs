@@ -577,6 +577,28 @@ pub fn convert(root: &Path, rel: &str, ocr: Ocr) -> Conv {
     plain("추출", r)
 }
 
+/// 점검용: 코드로만 뽑은 글 (OCR·파일 쓰기 없음). 글 문서·표·PDF 글자 층·글 파일. 못 읽으면 None
+pub fn plain_text(path: &Path) -> Option<String> {
+    let e = ext(&path.to_string_lossy());
+    if fs::metadata(path).ok()?.len() > MAX_BYTES {
+        return None;
+    }
+    match e.as_str() {
+        "md" | "txt" | "csv" | "tsv" | "html" | "htm" => fs::read(path).ok().map(|b| String::from_utf8_lossy(&b).into_owned()),
+        "pdf" => pdf_pages(&fs::read(path).ok()?).ok().map(|p| p.concat()),
+        "xlsx" | "xlsm" | "docx" | "hwpx" | "pptx" => {
+            let mut z = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+            Some(match e.as_str() {
+                "xlsx" | "xlsm" => xlsx_text(&mut z),
+                "docx" => flow_text(&zip_entry(&mut z, "word/document.xml")?),
+                "hwpx" => numbered(zip_names(&mut z), "Contents/section").iter().filter_map(|n| zip_entry(&mut z, n)).map(|x| flow_text(&x)).collect::<Vec<_>>().join("\n"),
+                _ => numbered(zip_names(&mut z), "ppt/slides/slide").iter().filter_map(|n| zip_entry(&mut z, n)).map(|x| flow_text(&x)).collect::<Vec<_>>().join("\n"),
+            })
+        }
+        _ => None,
+    }
+}
+
 // ---------------------------------------------------------------- 스캔 쪽: 쪽마다 기록 (pages.json)
 
 /// 쪽 하나: by = text(글자 층) · ocr · ai · low(흐림) · blank(글자 없음) · wait(아직)

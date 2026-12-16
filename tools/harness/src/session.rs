@@ -138,6 +138,7 @@ pub fn prompt_submit() -> i32 {
         return 0;
     }
     checkpoint_if_on();
+    crate::check::mark_turn_start(Path::new("."));
     let transcript = serde_json::from_str::<serde_json::Value>(&input).ok().and_then(|v| v["transcript_path"].as_str().map(str::to_string));
     if let Some(c) = transcript.and_then(|t| context_usage(Path::new(&t))) {
         if !c.level.is_empty() {

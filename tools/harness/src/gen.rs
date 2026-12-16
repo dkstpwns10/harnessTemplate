@@ -393,6 +393,8 @@ fn claude_settings(def: &Def, rs: &[Rule]) -> String {
     );
     hooks.insert("SessionStart".into(), json!([{"hooks": hook("session-start.sh")}]));
     hooks.insert("UserPromptSubmit".into(), json!([{"hooks": hook("prompt-submit.sh")}]));
+    // 답을 끝내기 전 결과물 점검 (합계·날짜 등, 코드로). 걸리면 한 번만 돌려보낸다
+    hooks.insert("Stop".into(), json!([{"hooks": [{"type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.harness/hooks/check-stop.sh\"", "timeout": 30}]}]));
     let _ = rs;
     let v = json!({"permissions": {"allow": allow, "ask": ask, "deny": deny}, "hooks": Value::Object(hooks)});
     serde_json::to_string_pretty(&v).unwrap() + "\n"

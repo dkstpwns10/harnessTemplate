@@ -106,6 +106,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.harness/hooks/check-stop.sh\"",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }
