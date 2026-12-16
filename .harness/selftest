@@ -358,7 +358,11 @@ if [ -x "$H" ] && [ -f .harness/harness.toml ]; then
   # 사용자가 정한 규칙은 기본 규칙 사이에 섞지 않고 맨 앞 "이 일의 규칙"에 따로 묶는다
   mkdir -p .harness/project/rules; printf -- '---\nload: always\nkind: rule\n---\n**내 규칙**: 시험.\n' > .harness/project/rules/zz-mine.md; "$H" generate >/dev/null
   grep -A2 '^## 이 일의 규칙' AGENTS.md | grep -q '^1\. \*\*내 규칙' && grep -q '^## 기본 규칙' AGENTS.md && grep -q '^1\. \*\*결정은 사용자 몫' AGENTS.md && ok || bad "generate: 내 규칙은 맨 앞 '이 일의 규칙'에 따로"
-  rm -f .harness/project/rules/zz-mine.md
+  # 사용자 규칙이 많아도 반영은 실패하지 않는다 (예산은 템플릿 쪽 줄만 센다)
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf -- '---\nload: always\nkind: rule\n---\n**내 규칙 %s**: 시험.\n' "$i" > ".harness/project/rules/zz-mine$i.md"; done
+  expect_rc 0 "generate: 사용자 규칙이 많아도 예산 초과로 실패하지 않음" "$H" generate
+  expect_out "이 일의 규칙" "generate: 예산에서 뺀 사용자 규칙 줄 수 안내"
+  rm -f .harness/project/rules/zz-mine*.md
   cp "$TMP/def.bak" .harness/harness.toml; "$H" generate >/dev/null
   cmp -s AGENTS.md "$TMP/agents.gen.bak" && [ -f .claude/agents/reviewer.md ] && ok || bad "generate: 팩을 다시 켜면 원래대로"
   # 경로별 규칙 / 조건 규칙 / 필요할 때 읽는 규칙

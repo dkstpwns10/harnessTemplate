@@ -599,6 +599,24 @@ pub fn always_lines(o: &BTreeMap<String, Vec<u8>>) -> usize {
     n("AGENTS.md") + n("CLAUDE.md").saturating_sub(2)
 }
 
+/// 진입 문서 중 사용자 프로젝트 규칙("## 이 일의 규칙" 절) 줄 수 — 예산은 템플릿 쪽 문서를 지키는 것이라 이 줄은 세지 않는다
+/// (첫 규칙 만들기가 규칙 6개를 넣었다고 반영이 실패하면 안 된다)
+pub fn project_lines(o: &BTreeMap<String, Vec<u8>>) -> usize {
+    let Some(b) = o.get("AGENTS.md") else { return 0 };
+    let t = String::from_utf8_lossy(b);
+    let mut inside = false;
+    let mut n = 0;
+    for l in t.lines() {
+        if l.starts_with("## ") {
+            inside = l.trim() == "## 이 일의 규칙";
+        }
+        if inside {
+            n += 1;
+        }
+    }
+    n
+}
+
 pub fn run(args: &[String]) -> i32 {
     let check = args.first().map(String::as_str) == Some("--check");
     let def = match load() {
@@ -661,17 +679,21 @@ pub fn run(args: &[String]) -> i32 {
         let _ = fs::write(LIST, format!("# harness generate 가 만든 파일 목록. 직접 고치지 않는다.\n{list}"));
         crate::checks::restamp(&[LIST.to_string()], &[]);
         println!(
-            "HARNESS GEN: done → {} file(s){}, always-loaded {} / {} lines",
+            "HARNESS GEN: done → {} file(s){}, always-loaded {} / {} lines{}",
             out.len(),
             if stale.is_empty() { String::new() } else { format!(", removed {}", stale.len()) },
             always_lines(&out),
-            def.budget
+            def.budget,
+            match project_lines(&out) {
+                0 => String::new(),
+                p => format!(" (이 일의 규칙 {p}줄은 예산에서 뺌)"),
+            }
         );
     }
-    let n = always_lines(&out);
+    let n = always_lines(&out).saturating_sub(project_lines(&out));
     if def.budget > 0 && n > def.budget {
         println!(
-            "HARNESS GEN: always-loaded entry docs are {n} lines, over budget {} ([budget] always_lines in {DEF}) — move rules to paths/when/on-demand or delete unused ones",
+            "HARNESS GEN: always-loaded entry docs are {n} lines (excluding project rules), over budget {} ([budget] always_lines in {DEF}) — move rules to paths/when/on-demand or delete unused ones",
             def.budget
         );
         bad = true;
